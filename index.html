@@ -198,6 +198,11 @@ button:active > .cercle, #rond:active { transform: scale(.94); }
 #reste { position: absolute; left: calc(var(--rail) + var(--m)); bottom: calc(var(--m) - 12px); display: grid; }
 #reste button { height: 44px; display: flex; align-items: center; gap: 12px; }
 #reste svg { width: 21px; height: 21px; }
+/* nommer une nouvelle catégorie : le champ prend la place des boutons */
+.nommer #reste button { display: none; }
+#nomcat { height: 44px; width: min(13em, calc(var(--w, 100vw) - var(--rail) - 2 * var(--m) - 100px)); padding: 0; border: 0; border-bottom: 2px solid currentColor; border-radius: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; outline: none; }
+#nomcat::placeholder { color: inherit; opacity: .55; }
+@media (max-width: 380px) { #classer .long { display: none; } } /* petit écran : « + catégorie », le rond « fait » garde sa place */
 #reste [aria-pressed="true"] span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
 #finir { position: absolute; right: var(--m); bottom: var(--m); width: 80px; height: 80px; }
 #finir .cercle { width: 100%; height: 100%; }
@@ -258,6 +263,8 @@ button:active > .cercle, #rond:active { transform: scale(.94); }
     <p id="avis" role="status"></p>
     <div id="reste">
       <button id="quotidien" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11a7.6 7.6 0 0 1 13.6-3.8L20 9.5M20 4.5v5h-5M19.5 13a7.6 7.6 0 0 1-13.6 3.8L4 14.5M4 19.500v-5h5"/></svg><span>chaque jour</span></button>
+      <button id="classer" aria-label="Nouvelle catégorie"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span><span class="long">nouvelle </span>catégorie</span></button>
+      <input id="nomcat" aria-label="Nom de la nouvelle catégorie" placeholder="guitare, maison…" enterkeyhint="done" autocapitalize="off" autocomplete="off" spellcheck="false" maxlength="24" hidden>
       <button id="jeter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 6.500h15M9 6.500V4h6v2.500M6.500 6.500l.8 13h9.400l.8-13M10 10.500v5.500M14 10.500v5.500"/></svg><span>supprimer</span></button>
     </div>
     <button id="finir"><span class="cercle"><b>fait</b></span></button>
@@ -318,6 +325,8 @@ const QUAND = ['now', 'soon', 'someday', 'daily'];
 // Son nom vit dans chaque tâche (cat, avec when « someday ») ; la catégorie existe tant qu'il lui reste une tâche.
 const nomCat = s => typeof s === 'string' ? s.replace(/["<>#]/g, ' ').trim().replace(/\s+/g, ' ').replace(/^(?:la |le |les |l['’] ?|ma |mon |mes )/i, '').replace(/[\s.:,;!?]+$/, '').slice(0, 24).trim().toLocaleLowerCase('fr') : '';
 const cleCat = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[sx]\b/g, ''); // « guitares » et « guitare » sont la même
+// un nom tapé rejoint la catégorie qui existe déjà sous une autre forme (« Guitares » → guitare)
+const nommer = (s, cats) => { const c = nomCat(s); return c && (cats.find(x => cleCat(x) === cleCat(c)) || c); };
 const lesCats = taches => [...new Set(taches.map(t => t.cat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
 const jour = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const echue = (t, auj) => !!t.due && t.due <= auj;
@@ -405,7 +414,7 @@ function trierSansClaude(texte, auj = jour()) {
   const taches = [];
   for (const ligne of texte.split(/\n|;|[.!?]+(?:\s|$)/)) {
     // « guitare : … » range la suite de la ligne dans une catégorie, sauf si c'est un moment (« demain : … »)
-    const m = ligne.match(/^\s*(?:(?:la |une )?(?:catégorie|liste|rubrique)\s+|pour\s+|côté\s+|dans\s+)?([^:\d]{2,30}?)\s*:\s*(\S.*)$/i);
+    const m = ligne.match(/^\s*(?:(?:(?:crée|créer|créé|ajoute|ajouter)\s+)?(?:la |une |ma |nouvelle |une nouvelle )?(?:catégorie|liste|rubrique)\s+|pour\s+|côté\s+|dans\s+)?([^:\d]{2,30}?)\s*:\s*(\S.*)$/i);
     const cat = m && m[1].trim().split(/\s+/).length <= 3 && !MOMENT.test(m[1]) ? m[1].trim() : null;
     const parts = (cat ? m[2] : ligne).split(/(\s*,\s*|\s+et\s+|\s+(?:et\s+)?puis\s+|\s+ensuite\s+)/i), morceaux = [];
     for (let i = 0; i < parts.length; i += 2) {
@@ -583,6 +592,7 @@ Réponds uniquement avec un tableau JSON d'objets {"text","when","p","due","cat"
     horizon: t => horizon(t, jour()), echue: t => echue(t, jour()), rang: t => rang(t, jour()),
     nuancer: (l, base) => nuancer(l, jour(), base),
     cats: () => lesCats(etat.taches),
+    nommer: s => nommer(s, lesCats(etat.taches)),
     libelleDate: due => libelleDate(due, jour()),
     enregistrer, remettre, retirer, terminer, supprimer, deplacer, ajouter, parler, arreter,
     passer: () => stop?.abort(), // ne plus attendre Claude : le tri de secours prend la suite
@@ -1033,7 +1043,7 @@ function dessinerPied() {
   let m = '', a = '', faire = ecrire, g = sansVoix ? 'plume' : 'micro', nom = sansVoix ? 'Écrire' : 'Parler', dit = sansVoix ? '' : 'appuie et parle.', anneau = pret;
   if (enVoix()) { m = E.voix === 'demarre' ? 'une seconde.' : E.voix === 'finit' ? 'je trie.' : !silence ? 'je t’écoute.' : E.brouillon.trim() ? 'c’est tout\u00a0? appuie.' : 'prends ton temps.'; g = 'stop'; nom = 'J’ai fini de parler'; dit = ''; }
   else if (E.occupe) { m = 'je trie.'; g = dit = ''; nom = 'Je trie'; if (longTri) { m = 'c’est long.'; a = 'ne plus attendre'; faire = () => { longTri = false; Tete.passer(); demander(); }; } }
-  else if (ui.ecrit) { m = ui.msg && !ui.msg.action ? ui.msg.mots : ''; a = 'fermer'; faire = quitter; if (saisie.value.trim() || sansVoix) { g = 'envoi'; nom = 'Trier'; } } // « annuler » attend dessous : ici on doit pouvoir fermer
+  else if (ui.ecrit) { m = ui.msg && !ui.msg.action ? ui.msg.mots : '« guitare\u00a0: … » crée une catégorie.'; a = 'fermer'; faire = quitter; if (saisie.value.trim() || sansVoix) { g = 'envoi'; nom = 'Trier'; } } // « annuler » attend dessous : ici on doit pouvoir fermer
   else if (msg) { m = msg.mots; a = msg.action || ''; faire = msg.faire; if (ui.recu) { g = 'ok'; nom = 'ok'; } }
   else if (!pret) { m = lent ? 'une seconde.' : ''; if (!E.voixSue) g = ''; }
   else if (!deja && !E.brouillon.trim()) { m = sansVoix ? 'appuie et écris' : 'appuie et parle'; a = sansVoix ? '' : 'ou écris'; }
@@ -1185,7 +1195,7 @@ function suivreFiche() {
   finir.setAttribute('aria-label', `Fait : ${texte(t)}`); fiche.setAttribute('aria-label', texte(t));
 }
 function ajusterChamp(e) {
-  const place = G.H - (G.m + 62) - (G.m + 96);
+  const place = G.H - (G.m + 62) - (G.m + 140); // en bas : trois boutons
   ecrireMots(copie, champ.value || ' ');
   const { s, tronque, colles } = composer(copie, place, Math.min(82, G.W * .165), 20, () => copie.clientWidth - 1, .02, !!e);
   if (!e && !tronque) champ.value = [...copie.children].filter(u => u.tagName === 'SPAN').map(u => u.textContent.replace(/ /g, ' ') + (colles.has(u) ? ' ' : ' ')).join('').trim(); // insécables effacées à l'enregistrement
@@ -1288,6 +1298,19 @@ $('ranger').onclick = () => fermer();
 fondFiche.onclick = () => { if (champ.style.visibility !== 'hidden') fermer(); }; // pendant l'ouverture le champ n'est pas encore là : un clic sur le texte ne referme pas
 champ.oninput = ajusterChamp; // l'évènement dit qu'on est en train d'écrire : ne plus toucher au texte
 champ.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fermer(); } };
+// Une nouvelle catégorie naît avec la tâche ouverte : on tape son nom, la tâche y va, la réglette gagne un bloc.
+const classer = $('classer'), nomcat = $('nomcat');
+function nommer(oui) { fiche.classList.toggle('nommer', oui); nomcat.hidden = !oui; nomcat.value = ''; if (oui) nomcat.focus({ preventScroll: true }); }
+classer.onclick = () => nommer(true);
+nomcat.onblur = () => { if (fiche.classList.contains('nommer')) nommer(false); };
+nomcat.onkeydown = e => {
+  if (e.key === 'Escape') { e.stopPropagation(); nommer(false); return classer.focus({ preventScroll: true }); } // la fiche reste ouverte
+  if (e.key !== 'Enter' || e.isComposing) return;
+  e.preventDefault(); const t = tache(ui.ouvert), c = Tete.nommer(nomcat.value); nommer(false);
+  if (!t || !c) return classer.focus({ preventScroll: true });
+  if (t.cat !== c) Tete.deplacer(t, '#' + c, 2);
+  reglette.focus({ preventScroll: true }); montrerGeant(1600); // le nom en grand, la couleur de la catégorie
+};
 quotidien.onclick = () => {
   const t = tache(ui.ouvert); if (!t) return;
   if (t.when !== 'daily') { avantJour = t; Tete.deplacer(t, 'daily', 2); }
