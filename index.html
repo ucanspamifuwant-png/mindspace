@@ -1,0 +1,1409 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Mindspace</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Mindspace : tes tâches en vrac, triées en couleurs. Tout reste sur ton appareil.">
+<meta name="theme-color" content="#000000">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-180.png">
+<meta name="apple-mobile-web-app-title" content="Mindspace">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@500&display=swap">
+<style>
+/* Deux matières : le noir, c'est ta tête ; la couleur, ce sont tes tâches.
+   Un ciel au crépuscule : rouge pour maintenant, crème pour le quotidien, bleu ciel pour bientôt, bleu nuit pour un jour.
+   Hors du ciel, les catégories : menthe, rose, lilas, citron vert. */
+:root {
+  --page: #fff; --ombre: 0 4px 16px rgba(0,0,0,.26), 0 34px 44px rgba(0,0,0,.15);
+  --m: 30px; --pied: 100px; --pli: 44px; --rail: 44px;
+  --doux: cubic-bezier(.22,1,.36,1);
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --page: #2b2b2b; --ombre: 0 4px 16px rgba(0,0,0,.35), 0 34px 44px rgba(0,0,0,.25); } }
+:root[data-theme="dark"] { --page: #2b2b2b; --ombre: 0 4px 16px rgba(0,0,0,.35), 0 34px 44px rgba(0,0,0,.25); }
+@property --trou { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+* { box-sizing: border-box; margin: 0; -webkit-tap-highlight-color: transparent; }
+html, body { height: 100%; }
+body {
+  display: flex; padding: 20px 0 30px; overflow: hidden auto; background: var(--page);
+  font: 500 20px/1.25 Geist, 'Helvetica Neue', Arial, sans-serif; letter-spacing: -.022em;
+  -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; -webkit-text-size-adjust: 100%;
+}
+button { font: inherit; letter-spacing: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; -webkit-user-select: none; user-select: none; touch-action: manipulation; }
+h1, h2, b { font: inherit; letter-spacing: inherit; }
+svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+[hidden] { display: none !important; }
+:focus { outline: none; }
+.clavier :focus-visible { outline: 3px solid currentColor; outline-offset: -6px; border-radius: 6px; }
+.clavier :is(.fait, #finir, #saisie, #champ, #fiche):focus-visible { outline: none; }
+.clavier :is(.fait, #finir):focus-visible .cercle { outline: 3px solid var(--t); outline-offset: 4px; }
+.clavier #rond:focus-visible { outline: 3px solid #fff; outline-offset: 10px; border-radius: 50%; }
+.clavier :is(#action, #reste button):focus-visible { outline-offset: 2px; }
+
+/* Grand texte : plus il est gros, plus il se resserre. --s est la taille en pixels, sans unité. */
+.grand { font-size: calc(var(--s) * 1px); line-height: calc(1.16 - var(--s) / 560); letter-spacing: max(-.05em, calc(-.014em - var(--s) * var(--s) / 2000 * 1px)); }
+.q { opacity: .8; }
+
+/* ---------- la carte ---------- */
+#carte { position: relative; width: 500px; height: 100%; min-height: 460px; max-height: 780px; margin: auto; overflow: hidden; overflow: clip; isolation: isolate; border-radius: 16px; background: #000; color: #fff; box-shadow: var(--ombre); }
+
+/* ---------- trois feuilles empilées, une par horizon ; fermée, une feuille ne montre que son nom ---------- */
+#feuilles { position: absolute; inset: 0; transition: translate .5s var(--doux); pointer-events: none; }
+#feuilles.baissees { translate: 0 100%; }
+.feuille { --y: 100vh; position: absolute; left: 0; right: 0; top: 0; background: var(--c); color: var(--t, #fff); transform: translateY(var(--y)); transition: transform .62s var(--doux), background-color .4s; pointer-events: auto; }
+.feuille[data-h="now"] { z-index: 1; } .feuille[data-h="soon"] { z-index: 2; } .feuille:is([data-h="someday"], [data-h="cats"]) { z-index: 3; }
+.feuille.rien, .rien .bandes { pointer-events: none; }
+.rien :is(.nom, .bande) { pointer-events: auto; }
+.nom { position: absolute; inset: 0 0 auto; height: var(--pli); z-index: 2; }
+.nom button { width: 100%; height: 100%; padding: 0 var(--m); }
+.nom span { display: block; transition: transform .62s var(--doux); }
+.feuille.ouverte .nom { pointer-events: none; }
+.ouverte .nom span { transform: translateY(8px); }
+.net :is(#feuilles, .feuille, .nom span, #noir) { transition: none !important; }
+/* les catégories : une seule feuille, un onglet de couleur par catégorie ; trop nombreux, ils défilent */
+[data-h="cats"] .nom { display: flex; overflow: auto hidden; overscroll-behavior: contain; scrollbar-width: none; }
+[data-h="cats"] .nom::-webkit-scrollbar { display: none; }
+[data-h="cats"] .nom button { flex: 1 0 auto; width: auto; background: var(--c); color: #000; white-space: nowrap; transition: background-color .4s; }
+[data-h="cats"].ouverte .nom { pointer-events: auto; }
+[data-h="cats"] .nom [aria-disabled="true"] { pointer-events: none; }
+
+/* ---------- une bande ---------- */
+.bandes { list-style: none; padding: 0; position: absolute; inset: 0; isolation: isolate; }
+.rien .bandes { display: flex; flex-direction: column; justify-content: flex-end; }
+.restes { position: absolute; inset: 0; pointer-events: none; isolation: isolate; }
+.bande { position: relative; flex: none; width: 100%; color: var(--t); list-style: none; --d: 28px; }
+.fond { position: absolute; inset: 0 0 -1px; background: var(--c); transform-origin: 0 0; transition: background-color .4s; }
+.corps { position: absolute; inset: 0; width: 100%; display: flex; align-items: center; padding: 0 calc(var(--m) + 62px) 0 var(--m); transition: background-color .2s; }
+.txt { position: relative; display: block; flex: 1; min-width: 0; margin-left: -.04em; transform-origin: 0 0; }
+.g { white-space: nowrap; }
+.m { white-space: normal; display: inline-block; max-width: 100%; transform-origin: 0 50%; overflow-wrap: anywhere; }
+/* anneaux, coches et micro partagent le même axe vertical */
+.fait { position: absolute; top: 0; bottom: 0; right: 0; width: calc(var(--m) + 60px); }
+.fait .cercle { position: absolute; top: 50%; right: calc(var(--m) + 18px); margin-top: calc(var(--d) / -2); width: var(--d); height: var(--d); }
+.ou { position: absolute; right: var(--m); top: 50%; transform: translateY(-50%); max-width: 40%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 18px; opacity: .8; pointer-events: none; }
+
+.bande[data-role="une"] { --d: 64px; }
+.bande[data-role="une"] .corps { align-items: stretch; padding: calc(56px - var(--s, 60) * .11px) var(--m) 24px; }
+.bande[data-role="une"] .txt::before { content: ''; float: right; width: calc(var(--d) + 18px); height: 100%; shape-outside: inset(calc(100% - var(--d) - 8px) 0 0 0); }
+.bande[data-role="une"] .fait { top: auto; width: calc(var(--m) + 84px); height: 112px; }
+.bande[data-role="une"] .fait .cercle { top: auto; bottom: 28px; right: var(--m); margin: 0; }
+.recu .bande[data-role="une"] .txt::before { display: none; }
+.recu .bande[data-role="une"] .ou { right: auto; left: var(--m); top: 18px; transform: none; max-width: calc(100% - 2 * var(--m)); font-size: 20px; opacity: 1; }
+.recu .bande:not([data-role="une"]) .corps { padding-right: 136px; }
+.bande[data-role="suite"] .txt { opacity: .8; }
+
+/* dépliée : la liste défile dans sa feuille */
+.deplie { overflow: hidden auto; overscroll-behavior: contain; scrollbar-width: none; scroll-padding-bottom: 50px; }
+.deplie::-webkit-scrollbar { display: none; }
+.deplie .bandes, #recu.deplie { display: flex; flex-direction: column; }
+.deplie .bandes { position: relative; inset: auto; min-height: 100%; }
+.deplie .bande { flex: 1 0 auto; display: flex; }
+.deplie .corps { position: relative; padding-top: 12px; padding-bottom: 12px; }
+.feuille.deplie .bande:first-child .corps { padding-top: calc(var(--pli) + 12px); }
+.feuille.deplie .bande:first-child .fait { top: calc(var(--pli) + 2px); }
+.deplie .bande[data-role="suite"] { position: sticky; bottom: 0; z-index: 1; flex-grow: 0; }
+.recu.deplie .bande[data-role="suite"] { margin-top: -50px; } /* posée sur le bas du reçu : elle dit ce qui reste dessous, puis s'efface */
+
+/* ---------- les ronds ---------- */
+.cercle { display: grid; place-items: center; position: relative; border-radius: 50%; background: #fff; color: #000; transition: background-color .2s, box-shadow .2s, transform .2s var(--doux); }
+.bande[data-role="une"] .cercle svg { width: 28px; height: 28px; }
+.bande:not([data-role="une"]) .cercle { background: transparent; box-shadow: inset 0 0 0 2px currentColor; color: inherit; }
+.bande:not([data-role="une"]) .cercle svg { width: 18px; height: 18px; stroke-width: 2.4; opacity: 0; transition: opacity .15s; }
+.bande.coche:not([data-role="une"]) .cercle { background: #fff; box-shadow: none; color: #000; }
+.bande.coche .cercle svg { opacity: 1 !important; }
+/* première touche : le rond se remplit et s'entoure d'un anneau ; la seconde valide */
+.bande.arme .cercle { background: var(--t); color: var(--c); box-shadow: 0 0 0 4px var(--c), 0 0 0 6.5px var(--t); }
+.bande.arme .cercle svg { opacity: 1 !important; }
+button:active > .cercle, #rond:active { transform: scale(.94); }
+#rond { width: 64px; height: 64px; flex: none; text-align: center; }
+#rond::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; padding: 3px; background: var(--roue); -webkit-mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); opacity: 0; transition: opacity .3s, transform .3s var(--doux); }
+#rond.anneau::after { opacity: 1; }
+#rond.tourne::after { animation: tour 2.2s linear infinite; }
+#rond:disabled { cursor: default; background: transparent; }
+@keyframes tour { to { transform: rotate(1turn); } }
+@media (hover: hover) and (pointer: fine) {
+  .bande:not([data-role="une"]) .corps:hover { background: rgb(255 255 255 / .13); }
+  .nom button:hover { background: rgb(255 255 255 / .16); }
+  [data-h="cats"] .nom button:hover { background: color-mix(in srgb, var(--c), #fff 28%); }
+  .bande[data-role="une"] .fait:hover .cercle, #finir:hover .cercle { transform: scale(1.05); }
+  .bande:not([data-role="une"]) .fait:hover .cercle svg { opacity: .5; } /* l'anneau reste creux : seul le clic le remplit */
+  #rond:not(:disabled):hover::after { transform: scale(1.07); }
+  :is(.fait, #finir):active .cercle { transform: scale(.94) !important; }
+}
+
+/* ---------- le noir : sous les feuilles au repos, par-dessus quand tu parles ---------- */
+#noir { position: absolute; inset: 0; background: #000; z-index: 0; }
+#noir:is(.pret, .haut, .bas) { z-index: 4; }
+#noir:is(.pret, .bas) { transform: translateY(calc(100% - var(--pied))); }
+#noir:is(.haut, .bas) { transition: transform .62s var(--doux); }
+#noir > * { opacity: 0; transition: opacity .2s; pointer-events: none; }
+[data-noir="titre"] #accueil, [data-noir="voix"] #dictee, [data-noir="ecrit"] #saisie { opacity: 1; pointer-events: auto; transition: opacity .4s .12s; }
+[data-noir="trie"] #dictee { transition: opacity .7s; } /* les mots s'effacent pendant que les fils se démêlent */
+#carte:is([data-noir="titre"], [data-noir="voix"], [data-noir="ecrit"], [data-noir="trie"], [data-noir="recu"], .lent[data-noir="charge"]) #fils { opacity: 1; transition: opacity .4s; }
+#fils { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none !important; }
+#accueil { position: absolute; inset: 56px var(--m) auto; }
+.vierge #accueil { top: calc(var(--m) - 8px); }
+#titre { font-size: calc(var(--s) * 1px); line-height: .92; letter-spacing: -.05em; }
+#titre span { display: block; }
+#sous { margin-top: 26px; max-width: 370px; font-size: 21px; line-height: 1.28; color: #adadad; }
+#sous span { display: block; text-wrap: balance; }
+#sous span + span { margin-top: 12px; }
+#dictee, #saisie { position: absolute; left: var(--m); right: var(--m); top: calc(var(--m) - 6px); margin-left: -.03em; --s: 44; }
+#dictee { max-height: calc(54% - var(--m)); padding-bottom: 14px; overflow: hidden; } /* de la place pour le mot qui monte */
+#dictee span { display: inline-block; white-space: pre-wrap; max-width: 100%; overflow-wrap: anywhere; }
+#dictee.long, #saisie.long { -webkit-mask-image: linear-gradient(transparent 20px, #000 96px); mask-image: linear-gradient(transparent 20px, #000 96px); }
+#saisie { width: calc(100% - 2 * var(--m)); height: calc(54% - var(--m)); height: calc(round(down, 54% - var(--m), 1lh) + 4px); padding: 0 0 4px; scrollbar-width: none; border: 0; border-radius: 0; resize: none; background: none; color: #fff; font-family: inherit; font-weight: inherit; caret-color: #ff4b2b; }
+#saisie::placeholder { color: #8c8c8c; opacity: 1; }
+
+/* ---------- le reçu : ce que tu viens de dire ---------- */
+#recu { inset: 0 0 var(--pied); z-index: 5; }
+
+/* ---------- le pied, toujours en bas ---------- */
+#pied { position: absolute; inset: auto 0 0; height: var(--pied); z-index: 6; display: flex; align-items: center; justify-content: space-between; gap: 22px; padding: 0 var(--m); background: #000; }
+#ligne { min-width: 0; line-height: 1.25; text-wrap: balance; }
+#souffle { color: #adadad; }
+#action { position: relative; color: #adadad; transition: color .2s; }
+#action::before { content: ''; position: absolute; inset: -11px -14px; }
+#ligne.dit #action { color: #fff; text-decoration: underline; text-decoration-thickness: 1.5px; text-underline-offset: 4px; }
+#ligne.deux #action { display: block; }
+@media (hover: hover) { #action:hover { color: #fff; } }
+
+/* ---------- une tâche ouverte : sa bande prend toute la carte ---------- */
+#fiche { position: absolute; inset: 0; z-index: 7; color: var(--t); }
+#fiche .fond { bottom: 0; transition: background-color .16s; }
+#fiche.part { z-index: 9; pointer-events: none; } /* elle s'en va : la carte répond déjà */
+#reglette { position: absolute; inset: 0 auto 0 0; width: var(--rail); display: grid; gap: 3px; grid-auto-rows: 1fr; touch-action: none; cursor: ns-resize; }
+#reglette::after { content: ''; position: absolute; inset: 0 -16px 0 0; }
+#curseur { position: absolute; top: -14px; left: calc(var(--rail) / 2 - 14px); width: 28px; height: 28px; border-radius: 50%; background: #fff; box-shadow: 0 0 0 1px rgb(0 0 0 / .5), 0 1px 5px rgba(0,0,0,.3); transform: translateY(var(--k)); transition: transform .4s var(--doux), opacity .3s; }
+.tire #curseur { transition: none; }
+.jour #reglette { opacity: .45; }
+.jour #curseur { opacity: 0; }
+#lieu { position: absolute; left: calc(var(--rail) + var(--m)); right: calc(var(--m) + 40px); top: calc(var(--m) - 4px); pointer-events: none; transition: opacity .16s; }
+#lieu .due { display: block; }
+#champ, #copie, #geant { position: absolute; left: calc(var(--rail) + var(--m)); top: calc(var(--m) + 62px); width: calc(100% - var(--rail) - var(--m) * 2); margin-left: -.04em; transition: opacity .16s; }
+#champ { display: block; padding: 0; border: 0; border-radius: 0; resize: none; overflow: hidden; background: none; color: inherit; font-family: inherit; font-weight: inherit; overflow-wrap: anywhere; caret-color: currentColor; }
+#copie, #geant, #petit, #avis { pointer-events: none; }
+#geant { --s: 72; opacity: 0; }
+#geant span { display: block; }
+#petit { position: absolute; left: calc(var(--rail) + var(--m)); right: var(--m); top: calc(var(--m) - 4px); opacity: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; transition: opacity .16s; }
+.regle :is(#champ, #copie, #lieu, #ranger) { opacity: 0; }
+.regle :is(#geant, #petit) { opacity: 1; }
+#reste { position: absolute; left: calc(var(--rail) + var(--m)); bottom: calc(var(--m) - 12px); display: grid; }
+#reste button { height: 44px; display: flex; align-items: center; gap: 12px; }
+#reste svg { width: 21px; height: 21px; }
+#reste [aria-pressed="true"] span { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 5px; }
+#finir { position: absolute; right: var(--m); bottom: var(--m); width: 80px; height: 80px; }
+#finir .cercle { width: 100%; height: 100%; }
+#ranger { position: absolute; top: calc(var(--m) - 14px); right: calc(var(--m) - 12px); width: 48px; height: 48px; display: grid; place-items: center; transition: opacity .16s; }
+#avis { position: absolute; left: calc(var(--rail) + var(--m)); right: calc(var(--m) + 100px); bottom: calc(var(--m) + 2px); text-wrap: balance; }
+#avis:not(:empty) + #reste { visibility: hidden; }
+.troue { -webkit-mask: radial-gradient(circle at var(--tx) var(--ty), transparent var(--trou), #000 calc(var(--trou) + .6px)); mask: radial-gradient(circle at var(--tx) var(--ty), transparent var(--trou), #000 calc(var(--trou) + .6px)); pointer-events: none !important; }
+
+/* ---------- téléphone : la carte est l'écran ---------- */
+@media (max-width: 560px) {
+  :root { --m: 24px; --pied: 104px; --pli: 46px; }
+  body { padding: 0; }
+  body { background: #000; } /* sous la carte, si l'écran est plus haut qu'elle : du noir, comme le pied */
+  #carte { width: 100%; max-height: none; border-radius: 0; box-shadow: none; }
+  #dictee, #saisie { --s: 40; }
+  #geant { --s: 56; }
+  #sous { margin-top: 20px; max-width: 300px; }
+}
+@media (max-width: 359px) { #geant { --s: 46; } }
+@media (max-height: 640px) { :root { --pied: 92px; --pli: 44px; } body { padding: 12px 0 20px; } }
+@media (max-height: 640px) and (max-width: 560px) { body { padding: 0; } }
+@media (forced-colors: active) { .cercle, #curseur { border: 2px solid; } .bande, .nom { border-top: 1px solid; } #reglette i { border: 1px solid; } }
+@media (prefers-reduced-motion: reduce) { *, ::before, ::after { transition: none !important; animation: none !important; } }
+</style>
+</head>
+<body>
+
+<main id="carte">
+  <section id="noir" aria-label="Ta tête">
+    <canvas id="fils" aria-hidden="true"></canvas>
+    <div id="accueil"><h1 id="titre"></h1><p id="sous"></p></div>
+    <div id="dictee" class="grand" aria-hidden="true"></div>
+    <textarea id="saisie" class="grand" aria-label="Écris tes tâches, en vrac" placeholder="écris tout, en&nbsp;vrac" enterkeyhint="send" autocapitalize="off"></textarea>
+  </section>
+
+  <div id="feuilles" inert>
+    <section class="feuille" data-h="now" style="--y: 0px"><h2 class="nom"><button><span>aujourd’hui</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
+    <section class="feuille" data-h="soon"><h2 class="nom"><button><span>bientôt</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
+    <section class="feuille" data-h="someday"><h2 class="nom"><button><span>un jour</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
+    <section class="feuille" data-h="cats" aria-label="Tes catégories"><div class="nom"></div><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
+  </div>
+
+  <ol id="recu" class="bandes recu" aria-label="Ce que tu viens de dire" hidden></ol>
+
+  <div id="pied">
+    <p id="ligne"><span id="souffle" aria-hidden="true"></span><span id="mots" role="status"></span> <button id="action"></button></p>
+    <button id="rond" class="cercle"></button>
+  </div>
+
+  <section id="fiche" role="dialog" aria-modal="true" tabindex="-1" hidden>
+    <div class="fond"></div>
+    <p id="lieu"><span></span><span class="q"></span><span class="due"></span></p>
+    <p id="petit" aria-hidden="true"></p>
+    <p id="copie" class="grand" aria-hidden="true"></p>
+    <textarea id="champ" class="grand" rows="1" aria-label="Texte de la tâche" enterkeyhint="done" autocapitalize="off" spellcheck="false"></textarea>
+    <p id="geant" class="grand" aria-hidden="true"><span></span><span class="q"></span></p>
+    <div id="reglette" role="slider" tabindex="0" aria-label="Quand et importance" aria-orientation="vertical" aria-valuemin="1" aria-valuemax="9"><div id="curseur"></div></div>
+    <p id="avis" role="status"></p>
+    <div id="reste">
+      <button id="quotidien" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.5 11a7.6 7.6 0 0 1 13.6-3.8L20 9.5M20 4.5v5h-5M19.5 13a7.6 7.6 0 0 1-13.6 3.8L4 14.5M4 19.500v-5h5"/></svg><span>chaque jour</span></button>
+      <button id="jeter"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.500 6.500h15M9 6.500V4h6v2.500M6.500 6.500l.8 13h9.400l.8-13M10 10.500v5.500M14 10.500v5.500"/></svg><span>supprimer</span></button>
+    </div>
+    <button id="finir"><span class="cercle"><b>fait</b></span></button>
+    <button id="ranger" aria-label="Refermer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5.500 5.500l13 13M18.500 5.500l-13 13"/></svg></button>
+  </section>
+</main>
+
+<template id="modele">
+  <li class="bande"><div class="fond"></div><button class="corps"><span class="txt grand"></span></button><button class="fait"><span class="cercle"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4.800 12.700l4.700 4.700L19.200 7.200"/></svg></span></button><span class="ou" aria-hidden="true"></span></li>
+</template>
+<template id="glyphes">
+  <svg viewBox="0 0 24 24" aria-hidden="true" data-g="micro"><rect x="8.750" y="2.750" width="6.500" height="11.500" rx="3.250"/><path d="M5.250 11.500a6.750 6.750 0 0 0 13.500 0M12 18.250v3"/></svg>
+  <svg viewBox="0 0 24 24" aria-hidden="true" data-g="stop"><rect x="6.500" y="6.500" width="11" height="11" rx="1.500" fill="currentColor"/></svg>
+  <svg viewBox="0 0 24 24" aria-hidden="true" data-g="envoi"><path d="M12 19.500v-15M5.500 11L12 4.500l6.500 6.500"/></svg>
+  <svg viewBox="0 0 24 24" aria-hidden="true" data-g="plume"><path d="M4.500 19.500l1-4.200L16.200 4.600a1.600 1.600 0 0 1 2.300 0l.9.9a1.600 1.600 0 0 1 0 2.300L8.700 18.500z"/></svg>
+  <b data-g="ok">ok</b>
+</template>
+
+<script>
+// La plateforme locale de la version indépendante : ce que Claude fournissait, fait ici, sur l'appareil.
+// Les tâches restent dans ce navigateur ; pas de tri par Claude (le coeur trie lui-même) ni de dictée intégrée (on dicte avec le micro du clavier).
+{
+  const CLE = 'mindspace', ecoutes = new Set();
+  let base = null;
+  try {
+    const brut = localStorage.getItem(CLE);
+    try { base = brut ? JSON.parse(brut) : {}; if (!base || typeof base !== 'object' || Array.isArray(base)) throw new Error('forme inattendue'); }
+    catch (e) { console.error(e); localStorage.setItem(`${CLE}.abime.${Date.now()}`, brut); base = {}; } // illisible : mis de côté, jamais écrasé
+    localStorage.setItem(CLE + '.essai', '1'); localStorage.removeItem(CLE + '.essai');
+  } catch (e) { console.error(e); base = null; } // stockage refusé (navigation privée…) : la page dit que rien n'est gardé
+  navigator.storage?.persist?.().catch(() => {}); // demander au navigateur de ne pas faire le ménage dans les tâches
+  const photo = () => ({ docs: Object.entries(base).map(([id, d]) => ({ id, data: () => ({ ...d }) })), metadata: { fromCache: false } });
+  const prevenir = () => ecoutes.forEach(f => f(photo()));
+  function ecrire(id, d) {
+    const avant = base[id]; d ? base[id] = d : delete base[id];
+    try { localStorage.setItem(CLE, JSON.stringify(base)); }
+    catch (e) { avant ? base[id] = avant : delete base[id]; throw { code: 'resource_exhausted', message: String(e) }; } // plein : rien n'a changé
+    prevenir();
+  }
+  // la même appli ouverte dans un autre onglet
+  addEventListener('storage', e => { if (e.key !== CLE || !base) return; try { base = JSON.parse(e.newValue) || {}; prevenir(); } catch (er) { console.error(er); } });
+  const db = base && { collection: () => ({
+    doc: id => ({ set: async d => ecrire(id, d), delete: async () => ecrire(id, null) }),
+    onSnapshot: f => { ecoutes.add(f); setTimeout(() => f(photo())); return () => ecoutes.delete(f); },
+  }) };
+  // L'installation que le navigateur propose (Chrome, Edge, Android). Sur iPhone : Partager, puis « Sur l'écran d'accueil ».
+  const installable = new Promise(r => addEventListener('beforeinstallprompt', e => {
+    e.preventDefault(); let p = e;
+    r({ install: { state: async () => p ? 'available' : 'installed', request: async () => { const q = p; p = null; if (!q) return 'unavailable'; await q.prompt(); return (await q.userChoice).outcome === 'accepted' ? 'installed' : 'cancelled'; } } });
+  }, { once: true }));
+  const fournis = { db, user: { id: async () => 'moi' } };
+  window.claude = { use: n => n === 'desktop' ? installable : Promise.resolve(fournis[n] ?? null) };
+}
+
+// <logique> (testée par test.mjs)
+const QUAND = ['now', 'soon', 'someday', 'daily'];
+// Une catégorie est une liste à part, nommée par la personne (« guitare ») : ses tâches n'ont ni jour ni date.
+// Son nom vit dans chaque tâche (cat, avec when « someday ») ; la catégorie existe tant qu'il lui reste une tâche.
+const nomCat = s => typeof s === 'string' ? s.replace(/["<>#]/g, ' ').trim().replace(/\s+/g, ' ').replace(/^(?:la |le |les |l['’] ?|ma |mon |mes )/i, '').replace(/[\s.:,;!?]+$/, '').slice(0, 24).trim().toLocaleLowerCase('fr') : '';
+const cleCat = s => s.normalize('NFD').replace(/\p{M}/gu, '').replace(/[sx]\b/g, ''); // « guitares » et « guitare » sont la même
+const lesCats = taches => [...new Set(taches.map(t => t.cat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
+const jour = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const echue = (t, auj) => !!t.due && t.due <= auj;
+const horizon = (t, auj) => t.when !== 'daily' && echue(t, auj) ? 'now' : t.cat ? '#' + t.cat : t.when; // où elle se trouve : un horizon, ou '#' et le nom de sa catégorie
+const rang = (t, auj) => echue(t, auj) ? Math.min(t.p, 1) : t.p;
+function visibles(taches, onglet, auj) {
+  return taches
+    .filter(t => horizon(t, auj) === onglet && !(t.when === 'daily' && t.doneOn === auj))
+    .sort((a, b) => rang(a, auj) - rang(b, auj) || (a.due || '9999').localeCompare(b.due || '9999') || a.at - b.at);
+}
+// ou : un horizon, ou '#' et le nom d'une catégorie. p : 1, 2, 3, ou 'premier' pour passer devant toutes les autres au même endroit.
+function placer(t, ou, p, taches, auj) {
+  const cat = ou[0] === '#' ? ou.slice(1) : '', when = cat ? 'someday' : ou;
+  const n = { ...t, when, doneOn: t.when === 'daily' && when === 'daily' ? t.doneOn : null };
+  cat ? n.cat = cat : delete n.cat;
+  // « un jour », « chaque jour » et les catégories n'ont pas de date ; et une tâche échue reviendrait aussitôt dans aujourd'hui : la déplacer ailleurs efface sa date.
+  if (when === 'daily' || cat || (when === 'someday' && t.when !== 'someday') || (echue(t, auj) && when !== 'now')) n.due = null;
+  n.p = p === 'premier' ? Math.min(2, ...visibles(taches, ou, auj).filter(x => x.id !== t.id).map(x => rang(x, auj))) - 1 : p;
+  return n;
+}
+// La place de chaque tâche dans le ciel, de 0 (brûlant) à 9 (nuit) : trois crans par horizon,
+// plus une dérive pour que deux voisines de même importance se distinguent.
+// base : le premier cran de la liste, pour une catégorie (son rang parmi les zones de l'écran).
+function nuancer(liste, auj, base) {
+  const crans = liste.map(t => (base ?? 3 * QUAND.indexOf(horizon(t, auj))) + Math.min(2, Math.max(0, rang(t, auj) - 1)));
+  return new Map(liste.map((t, i) => [t.id, crans[i] + (i - crans.indexOf(crans[i])) * Math.min(.36, .8 / crans.filter(c => c === crans[i]).length)]));
+}
+function dateValide(s) {
+  if (!/^\d{4}-\d\d-\d\d$/.test(s)) return false;
+  const d = new Date(s + 'T12:00');
+  return !isNaN(d) && jour(d) === s;
+}
+// Ce qui vient de la base n'est pas toujours entier : une tâche abîmée ne doit pas figer l'écran.
+function sain(t, id) {
+  const s = { ...t, id, text: String(t.text ?? ''), when: QUAND.includes(t.when) ? t.when : 'soon', p: Number.isFinite(t.p) ? t.p : 2, due: dateValide(t.due) ? t.due : null };
+  const cat = s.when === 'someday' && !s.due && nomCat(t.cat); // une catégorie n'a ni jour ni date
+  cat ? s.cat = cat : delete s.cat;
+  return s;
+}
+// cats : les catégories qui existent déjà, pour ne pas en créer une seconde à une lettre près.
+function nettoyer(brut, cats = []) {
+  if (!Array.isArray(brut)) throw new Error('réponse inattendue');
+  const connues = [...cats];
+  return brut.filter(t => t && typeof t.text === 'string' && t.text.trim()).map(t => {
+    const when = QUAND.includes(t.when) ? t.when : 'soon', due = t.when !== 'daily' && dateValide(t.due) ? t.due : null;
+    // Ce qui presse ou porte une date reste dans les jours, même si une catégorie est nommée : rien d'important ne doit s'y perdre de vue.
+    let cat = when === 'now' || when === 'daily' || due ? '' : nomCat(t.cat);
+    if (cat) cat = connues.find(c => cleCat(c) === cleCat(cat)) || (connues.push(cat), cat);
+    return { text: t.text.trim().slice(0, 500), when: cat ? 'someday' : when, p: [1, 2, 3].includes(t.p) ? t.p : 2, due, ...(cat && { cat }) };
+  });
+}
+// Le tri sur l'appareil, quand Claude n'est pas là : couper le vrac en tâches, puis reconnaître le moment, l'importance et la catégorie.
+// shortcut: des règles pour le français parlé courant ; un tri par Claude (ou une autre IA) comprendrait mieux les phrases tordues
+const JOURS = ['dimanche', 'lundi', 'mardi', 'mercredi', 'jeudi', 'vendredi', 'samedi'];
+const MOMENT = /aujourd|demain|soir|matin|midi|urgent|important|semaine|week|jour|lundi|mardi|mercredi|jeudi|vendredi|samedi|dimanche|rappel|note/i;
+const FIN = '(?=[\\s,.!?]|$)';
+// Après une virgule ou un « et », ces débuts ouvrent une nouvelle tâche ; sinon le morceau continue la précédente (« du pain, du lait »).
+const NOUVELLE = /^(?:il (?:me )?faut|faut|faudrait|je |j['’]|que |qu['’]|un jour|demain|après-demain|aujourd['’]hui|ce (?:soir|matin|midi|week-end)|cette semaine|tous les|toutes les|chaque|penser|pense |n['’]oublie|ne pas oublier)/i;
+const LIEN = /^(?:(?:du|de|des|la|le|les|un|une|à|au|aux|avec|pour|en|sans|ou|mais|sur|chez|dans|ça)(?=\s|$)|(?:d|l|c|qu)['’]|\d)/i;
+const VERBE = /^[\p{L}-]+(?:er|ir|re|oir)$/iu; // un infinitif, à peu près
+const DEBUT = /^(?:(?:alors|bon|euh|donc|et|puis|ensuite|aussi|ah|oh|ok|bref|enfin)(?:[\s,]+|$)|(?:il (?:me )?faut|faut|il faudrait|faudrait)(?: que)?\s+|(?:je dois|je devrais|je veux|je voudrais|j['’]aimerais(?: bien)?|j['’]ai envie de|n['’]oublie pas de|ne pas oublier de|penser à|pense à)\s+|que\s+|qu['’]|je\s+|j['’](?!ai\s))/i;
+function lireTache(brut, auj) {
+  const plus = n => { const d = new Date(auj + 'T12:00'); d.setDate(d.getDate() + n); return jour(d); };
+  let t = ' ' + brut + ' ', when = 'soon', p = 2, due = null;
+  const ote = re => { let vu = false; t = t.replace(re, () => { vu = true; return ' '; }); return vu; };
+  const envie = /j['’]aimerais|envie|rêve|projet|kiff|long terme/i.test(t);
+  if (ote(new RegExp(`\\s(?:,?\\s*(?:ça\\s+|et\\s+)?c['’]est\\s+)?(?:très\\s+|super\\s+)?urgente?s?${FIN}`, 'gi'))) { when = 'now'; p = 1; }
+  if (ote(new RegExp(`\\s(?:,?\\s*(?:ça\\s+)?c['’]est\\s+)?(?:très\\s+)?importante?s?${FIN}|\\s(?:absolument|sans faute|impérativement)${FIN}`, 'gi'))) p = 1;
+  if (ote(new RegExp(`\\s(?:si possible|peut-être|quand j['’]ai le temps|à l['’]occasion|pas pressé)${FIN}`, 'gi'))) p = 3;
+  if (ote(new RegExp(`\\s(?:tous les (?:jours|matins|soirs)|chaque (?:jour|matin|soir)|quotidiennement|au quotidien)${FIN}`, 'gi'))) when = 'daily';
+  if (when !== 'daily') {
+    if (ote(new RegExp(`\\saprès-demain${FIN}`, 'gi'))) due = plus(2);
+    else if (ote(new RegExp(`\\sdemain(?:\\s+(?:matin|midi|soir))?${FIN}`, 'gi'))) due = plus(1);
+    else t = t.replace(new RegExp(`\\s(?:ce |le |d['’]ici )?(${JOURS.join('|')})(?: prochain)?${FIN}`, 'i'), (_, j) => { due = plus((JOURS.indexOf(j.toLowerCase()) - new Date(auj + 'T12:00').getDay() + 7) % 7 || 7); return ' '; }); // « lundi » dit un lundi, c'est le suivant
+    if (ote(new RegExp(`\\s(?:aujourd['’]hui|ce (?:soir|matin|midi|après-midi)|maintenant|tout de suite|dès que possible)${FIN}`, 'gi'))) when = 'now';
+  }
+  const tard = ote(new RegExp(`\\s(?:un jour|plus tard|à long terme|quand j['’]aurai le temps)${FIN}`, 'gi'));
+  if (when === 'soon' && !due && (envie || tard)) when = 'someday';
+  t = t.replace(/\s+/g, ' ').replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, '');
+  while (DEBUT.test(t)) t = t.replace(DEBUT, '');
+  t = t.replace(/(?:[\s,;:–-]+(?:et|ou|mais|puis|ça))+$|[\s,;:–-]+$/i, '').trim();
+  return t ? { text: t, when, p, due } : null;
+}
+function trierSansClaude(texte, auj = jour()) {
+  const taches = [];
+  for (const ligne of texte.split(/\n|;|[.!?]+(?:\s|$)/)) {
+    // « guitare : … » range la suite de la ligne dans une catégorie, sauf si c'est un moment (« demain : … »)
+    const m = ligne.match(/^\s*(?:(?:la |une )?(?:catégorie|liste|rubrique)\s+|pour\s+|côté\s+|dans\s+)?([^:\d]{2,30}?)\s*:\s*(\S.*)$/i);
+    const cat = m && m[1].trim().split(/\s+/).length <= 3 && !MOMENT.test(m[1]) ? m[1].trim() : null;
+    const parts = (cat ? m[2] : ligne).split(/(\s*,\s*|\s+et\s+|\s+(?:et\s+)?puis\s+|\s+ensuite\s+)/i), morceaux = [];
+    for (let i = 0; i < parts.length; i += 2) {
+      const bout = parts[i], sep = parts[i - 1] || '', g = bout.trim().replace(/^(?:et|puis|alors|bon|euh|donc|ensuite)\s+/i, '');
+      const neuve = !morceaux.length || /puis|ensuite/i.test(sep) || NOUVELLE.test(g) || VERBE.test(g.split(/\s/)[0]) && !LIEN.test(g);
+      neuve ? morceaux.push(bout) : morceaux[morceaux.length - 1] += sep + bout;
+    }
+    for (const brut of morceaux) { const x = lireTache(brut, auj); if (x) taches.push({ ...x, cat }); }
+  }
+  return taches;
+}
+function libelleDate(due, auj) {
+  if (due < auj) return 'en retard';
+  if (due === auj) return 'pour aujourd’hui';
+  const d = new Date(due + 'T12:00'), ecart = Math.round((d - new Date(auj + 'T12:00')) / 864e5);
+  if (ecart === 1) return 'demain';
+  return d.toLocaleDateString('fr-FR', ecart < 7 ? { weekday: 'long' } : { day: 'numeric', month: 'long' });
+}
+// </logique>
+
+/* ========== le coeur : données, tri, voix. Ne touche jamais à l'écran ========== */
+const Tete = (() => {
+  const bus = new EventTarget();
+  const emettre = (type, detail) => bus.dispatchEvent(new CustomEvent(type, { detail }));
+  const etat = {
+    taches: [],
+    charge: false,      // les tâches enregistrées sont arrivées
+    sauvegarde: true,   // false : rien ne sera gardé à la fermeture
+    voix: 'absente',    // absente | repos | demarre | ecoute | finit
+    voixSue: false,     // on sait si la dictée existe ici
+    occupe: false,      // Claude range
+    brouillon: '',      // dicté ou écrit, pas encore rangé
+    trieur: false,      // Claude peut trier ici
+  };
+  const maj = p => { Object.assign(etat, p); emettre('change'); };
+  const info = (texte, annuler, nom = 'annuler') => emettre('info', { texte, annuler, nom });
+  const patienter = ms => new Promise(r => setTimeout(r, ms));
+  const limite = (promesse, ms) => Promise.race([promesse, patienter(ms).then(() => { throw new Error('trop long'); })]);
+  const use = n => window.claude?.use ? window.claude.use(n).catch(() => null) : Promise.resolve(null);
+
+  /* ---------- données : un document privé par tâche ---------- */
+  let col = null;
+  const voulu = new Map(), file = new Map(); // par tâche : la version demandée en dernier, l'écriture en cours
+  // t : la nouvelle version, ou null pour effacer. Elle se voit tout de suite ; si la base refuse, l'ancienne revient.
+  async function ecrire(id, t) {
+    const lire = () => etat.taches.find(x => x.id === id) || null, avant = lire();
+    const montrer = v => maj({ taches: [...etat.taches.filter(x => x.id !== id), ...(v ? [v] : [])] });
+    const envoyer = () => { const { id: _, ...corps } = t || {}; return t ? col.doc(id).set(corps) : col.doc(id).delete(); };
+    montrer(t); voulu.set(id, t);
+    // une seule écriture à la fois par tâche ; si plusieurs attendent, seule la dernière part
+    const tour = (file.get(id) || Promise.resolve()).then(() => col && voulu.get(id) === t && envoyer().catch(async e => {
+      if (e.code !== 'unavailable') throw e;
+      await patienter(300 + Math.random() * 600);
+      return envoyer();
+    }));
+    file.set(id, tour.catch(() => {}));
+    try { await limite(tour, 20000); } catch (e) { if (lire() === t) montrer(avant); throw e; }
+  }
+  // encore : ce qu'on propose de refaire si l'écriture échoue (un « annuler » raté ne doit pas perdre la tâche)
+  async function tenter(ecriture, message, annuler, encore) {
+    if (message) info(message, annuler);
+    try { await ecriture; return true; }
+    catch (e) { console.error(e); encore ? info('pas enregistré. vérifie ta connexion.', encore, 'réessayer') : info('pas enregistré. vérifie ta connexion et réessaie.'); return false; }
+  }
+  const enregistrer = t => tenter(ecrire(t.id, t));
+  const remettre = t => tenter(ecrire(t.id, t), '', null, () => remettre(t)); // défaire : la version d'avant revient
+  const retirer = t => tenter(ecrire(t.id, null));
+  const terminer = t => tenter(ecrire(t.id, t.when === 'daily' ? { ...t, doneOn: jour() } : null), 'fait.', () => remettre(t));
+  const supprimer = t => tenter(ecrire(t.id, null), 'supprimé.', () => remettre(t));
+  const deplacer = (t, ou, p) => enregistrer(placer(t, ou, p, etat.taches, jour()));
+
+  /* ---------- tri ---------- */
+  const claude = use('sample'); claude.then(s => maj({ trieur: !!s }));
+  // Pas de minuteur sur l'appel : il compterait le temps passé devant la demande d'accord. À la place, on peut choisir de ne plus attendre.
+  let stop = null;
+  async function trier(texte) {
+    const cats = lesCats(etat.taches);
+    try {
+      const sample = await limite(claude, 8000), auj = new Date();
+      const r = sample && nettoyer(await sample.json(`Tu ranges les tâches d'une personne débordée. Nous sommes le ${auj.toLocaleDateString('fr-FR', { weekday: 'long' })} ${jour(auj)}.
+Le texte entre <texte> est une dictée en vrac, avec hésitations et erreurs de transcription possibles. Sépare-la en tâches distinctes. N'invente rien, n'oublie rien.
+Réponds uniquement avec un tableau JSON d'objets {"text","when","p","due","cat"} :
+- text : la tâche en français, courte, commençant par un verbe, sans le délai ni la catégorie, mais avec les détails utiles (noms, heures, montants).
+- when : "now" = urgent ou à faire aujourd'hui ; "soon" = à faire, sans urgence immédiate (en cas de doute, choisis "soon") ; "someday" = projet, envie, plaisir, long terme ; "daily" = à refaire chaque jour.
+- p : 1 = grosses conséquences si ce n'est pas fait, 2 = normal, 3 = secondaire.
+- due : "AAAA-MM-JJ" si une date est dite ou clairement impliquée, sinon null.
+- cat : null, sauf si la personne range elle-même la tâche dans une liste à elle (« pour la guitare : … », « dans aménagement maison », « catégorie boulot », « côté jardin, … ») : alors le nom de cette liste, court, en minuscules, sans article.${cats.length ? ` Ses listes actuelles : ${cats.join(', ')}. Si c'est l'une d'elles, reprends son nom exact.` : ''} Une liste annoncée vaut pour les tâches qui la suivent, jusqu'à ce que la personne passe à autre chose. Jamais de cat pour une tâche urgente, datée ou quotidienne.
+<texte>${texte}</texte>`, { modelTier: 'quick', signal: stop.signal }), cats);
+      if (r?.length) return { items: r, claude: true };
+    } catch (e) { console.error(e); }
+    return { items: nettoyer(trierSansClaude(texte), cats), claude: false };
+  }
+  async function ajouter(texte = etat.brouillon) {
+    texte = texte.trim();
+    if (!texte || etat.occupe) return;
+    stop = new AbortController(); // un par tri
+    maj({ occupe: true, brouillon: texte });
+    const ranges = [];
+    let rates = [texte], aClaude = false;
+    try {
+      await pret;
+      const tri = await trier(texte);
+      aClaude = tri.claude; rates = [];
+      for (let i = 0; i < tri.items.length; i += 5) await Promise.all(tri.items.slice(i, i + 5).map(async (t, j) => {
+        const tache = { ...t, id: crypto.randomUUID(), at: Date.now() + i + j, doneOn: null };
+        try { await ecrire(tache.id, tache); ranges.push(tache); }
+        catch (e) { console.error(e); rates.push(t.text); if (e.message === 'trop long') ecrire(tache.id, null).catch(() => {}); } // annoncée perdue : elle ne doit pas arriver en retard et faire un doublon
+      }));
+    } catch (e) { console.error(e); }
+    maj({ occupe: false, brouillon: ranges.length ? rates.join('\n') : texte }); // ce qui n'est pas enregistré reste à l'écran ; si rien ne l'est, tes mots tels quels
+    emettre('range', { texte, taches: ranges, rates, claude: aClaude });
+  }
+
+  /* ---------- voix ---------- */
+  let dictee = null, langue = 'fr', acquis = '', relire = false;
+  function brancher(d) {
+    dictee = d;
+    d.onPartial(({ text }) => { if (text && etat.voix !== 'repos') { maj({ brouillon: (acquis + ' ' + text).trim() }); emettre('mot'); } });
+    d.onFinal(({ text }) => { acquis = (acquis + text).trimStart(); maj({ brouillon: acquis }); emettre('mot'); });
+    d.onState(({ state, reason }) => {
+      maj({ voix: { starting: 'demarre', listening: 'ecoute', finishing: 'finit' }[state] || 'repos' });
+      if (state !== 'idle' || relire) return;
+      if (!acquis.trim()) { if (['time_limit', 'hidden', 'upstream_error', 'rate_limited'].includes(reason)) info('l’écoute s’est arrêtée. appuie pour reprendre.'); return; }
+      if (reason === 'stopped' || reason === 'viewer_stopped') ajouter(acquis);
+      else info('l’écoute s’est arrêtée. relis, puis envoie.');
+    });
+    maj({ voix: 'repos' });
+  }
+  // À appeler directement depuis le clic ou la touche, sans rien attendre avant.
+  function parler() {
+    if (!dictee || etat.occupe || etat.voix !== 'repos') return;
+    relire = false; acquis = etat.brouillon ? etat.brouillon + ' ' : '';
+    dictee.start(langue ? { language: langue } : undefined).catch(e => {
+      if (e.code === 'stopped' || e.code === 'dismissed') return;
+      if (e.code === 'unavailable' && langue) { langue = null; return info('le micro n’a pas démarré. réessaie.'); }
+      if (e.code === 'not_granted' || e.code === 'unavailable') {
+        dictee = null; maj({ voix: 'absente' });
+        return info(e.code === 'not_granted' ? 'le micro n’est pas autorisé. tu peux écrire.' : 'la dictée est indisponible ici. tu peux écrire.');
+      }
+      info('le micro n’a pas démarré. réessaie dans un instant.');
+    });
+  }
+  // relu : garder le texte sans le ranger, pour le relire d'abord.
+  const arreter = (relu = false) => { relire = relu; dictee?.stop().catch(console.error); };
+
+  /* ---------- démarrage ---------- */
+  const pret = (async () => {
+    const lent = setTimeout(() => {
+      info(etat.taches.length ? 'pas de connexion. tes tâches datent peut-être un peu.' : 'tes tâches tardent à arriver. je continue d’essayer.');
+      if (etat.taches.length) maj({ charge: true }); // la copie de la dernière visite, faute de mieux
+    }, 10000);
+    const [db, user] = await Promise.all([use('db'), use('user')]);
+    const id = await user?.id().catch(console.error);
+    if (!db || !id) { clearTimeout(lent); return maj({ charge: true, sauvegarde: false }); }
+    col = db.collection('data/users/' + id);
+    let essais = 0;
+    (function suivre() {
+      col.onSnapshot(s => {
+        if (!s.metadata.fromCache) { clearTimeout(lent); essais = 0; }
+        maj({ taches: s.docs.map(d => sain(d.data(), d.id)), charge: etat.charge || !s.metadata.fromCache });
+      }, e => {
+        console.error(e);
+        // Une écoute que l'hôte n'a pas pu établir est morte : en ouvrir une autre est le seul recours. De plus en plus espacé, une minute au plus.
+        if (e.code === 'unavailable') return setTimeout(suivre, Math.min(60000, 4000 * 2 ** essais++) * (.75 + Math.random() / 2));
+        clearTimeout(lent); maj({ charge: true, sauvegarde: false }); info('connexion à tes tâches perdue. recharge la page.');
+      });
+    })();
+  })();
+  Promise.race([use('dictation').then(d => { if (d) brancher(d); }), patienter(1500)]).then(() => maj({ voixSue: true }));
+
+  return {
+    etat,
+    on: (type, f) => bus.addEventListener(type, e => f(e.detail)), // change | mot | range {texte, taches, rates, claude} | info {texte, annuler?, nom}
+    visibles: h => visibles(etat.taches, h, jour()),
+    horizon: t => horizon(t, jour()), echue: t => echue(t, jour()), rang: t => rang(t, jour()),
+    nuancer: (l, base) => nuancer(l, jour(), base),
+    cats: () => lesCats(etat.taches),
+    libelleDate: due => libelleDate(due, jour()),
+    enregistrer, remettre, retirer, terminer, supprimer, deplacer, ajouter, parler, arreter,
+    passer: () => stop?.abort(), // ne plus attendre Claude : le tri de secours prend la suite
+    brouillon: v => { etat.brouillon = v; }, // saisie au clavier, sans redessiner
+  };
+})();
+
+/* ========== l'écran ========== */
+(() => {
+const $ = id => document.getElementById(id);
+const [carte, noir, fils, accueil, titre, sous, dictee, saisie, feuilles, recu, pied, ligne, souffle, mots, action, rond, fiche, champ, copie, reglette, lieu, geant, petit, avis, quotidien, finir] =
+  ['carte', 'noir', 'fils', 'accueil', 'titre', 'sous', 'dictee', 'saisie', 'feuilles', 'recu', 'pied', 'ligne', 'souffle', 'mots', 'action', 'rond', 'fiche', 'champ', 'copie', 'reglette', 'lieu', 'geant', 'petit', 'avis', 'quotidien', 'finir'].map($);
+const E = Tete.etat, H = ['now', 'soon', 'someday'];
+const NOMS = { now: 'aujourd’hui', soon: 'bientôt', someday: 'un jour', daily: 'chaque jour' };
+const NUANCES = [['d’abord', '', 'si possible'], ['sans faute', '', 'sans hâte'], ['vraiment', '', 'peut-être'], ['d’abord', '', 'à l’occasion']]; // la dernière ligne vaut pour toutes les catégories
+const nomDe = h => NOMS[h] || h.slice(1); // une catégorie : '#' puis son nom
+const NOMBRES = 'zéro une deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize'.split(' ');
+const compter = (n, nom) => `${NOMBRES[n] || n} ${nom}${n > 1 ? 's' : ''}`;
+const reduit = matchMedia('(prefers-reduced-motion: reduce)'), DOUX = 'cubic-bezier(.22,1,.36,1)';
+const attendre = ms => new Promise(r => setTimeout(r, reduit.matches ? 0 : ms));
+const span = (c, t = '') => { const e = document.createElement('span'); e.className = c; e.textContent = t; return e; };
+const rect = el => el.getBoundingClientRect();
+
+/* ---------- le ciel : trois crans par horizon, et la couleur vers laquelle le dernier dérive ---------- */
+const CIEL = [['#ff4b2b', '#ff8a26', '#ffbe32', '#ffd970'], ['#8fd8ff', '#5fbcff', '#3d9aff', '#2f7dff'], ['#4340ee', '#372bcb', '#2c1fa0', '#231777']];
+const AURORE = ['#ff4b2b', '#ff8a26', '#ffbe32', '#ffe9b0', '#8fd8ff', '#4aa6ff', '#5b6bff', '#8a5cff']; // le même ciel, lisible sur le noir
+const CREME = ['#ffebbd', '#fff3d8'];
+const rvb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const entre = (gamme, v) => { const i = Math.min(gamme.length - 2, Math.floor(v)), [a, b] = [gamme[i], gamme[i + 1]].map(rvb); return a.map((x, j) => Math.round(x + (b[j] - x) * (v - i))); };
+// Les catégories prennent leurs couleurs hors du ciel : menthe, rose, lilas, citron vert.
+const TONS = [['#93f0c4', '#68e0a6', '#44cf8d', '#2fbd7b'], ['#ffb0d9', '#ff8dc6', '#ff6db3', '#f455a2'], ['#d8c0ff', '#c5a3ff', '#b188ff', '#9f70f6'], ['#e0f77a', '#cdec58', '#b9df3a', '#a6cf26']];
+let GAMMES = CIEL; // le ciel, puis la gamme de chaque catégorie : plan() la tient à jour
+const couleur = v => { const z = Math.min(GAMMES.length - 1, Math.floor(v / 3)); return `rgb(${entre(GAMMES[z], v - 3 * z).join(' ')})`; };
+const encre = v => v >= 6 && v < 9 ? '#fff' : '#000';
+document.documentElement.style.setProperty('--roue', `conic-gradient(from -60deg, ${[...AURORE, AURORE[0]].join(', ')})`);
+
+/* ---------- état de l'écran ---------- */
+// vue : la feuille ouverte (un horizon, ou '#' et une catégorie). cat : la dernière catégorie regardée. recu : { ids, mots, action, faire }. msg : { mots, action, faire }, passager.
+const ui = { vue: 'now', cat: '', deplie: false, ecrit: false, ouvert: null, recu: null, msg: null, survol: '' };
+const tache = id => E.taches.find(t => t.id === id);
+const minuscule = s => /^\p{Lu}\p{Lu}/u.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
+const texte = t => minuscule(t.text).replace(/'/g, '’');
+const quand = t => { const l = t.due ? Tete.libelleDate(t.due) : ''; return l.startsWith('pour') ? '' : l; }; // « pour aujourd'hui » va de soi dans aujourd'hui
+const cran = t => 3 * P.zones.indexOf(Tete.horizon(t)) + Math.min(2, Math.max(0, Tete.rang(t) - 1));
+
+const G = {}; // les mesures de la carte
+function mesurer() {
+  const s = getComputedStyle(document.documentElement), px = n => parseFloat(s.getPropertyValue(n));
+  Object.assign(G, { W: carte.clientWidth, H: carte.clientHeight, pied: px('--pied'), m: px('--m'), pli: px('--pli'), rail: px('--rail') });
+  G.total = G.H - G.pied;
+}
+
+/* ---------- quoi montrer ---------- */
+const PARTS = [[1], [.7, .3], [.64, .2, .16], [.6, .165, .125, .11], [.54, .15, .115, .1, .095], [.48, .14, .11, .1, .09, .08]], MINI = 50;
+// Les bandes d'une liste, de la plus pressée à la moins pressée : place, taille du texte et couleur baissent ensemble.
+function bandes(l, jours, haut, u, deplie, estRecu) {
+  const n = l.length, items = [], dits = new Set(); let pair = 0;
+  function bande(t, role, h, s) {
+    const jour = t.when === 'daily', v = u.get(t.id), q = quand(t), nom = nomDe(Tete.horizon(t));
+    const ou = estRecu ? (items.length && (q || dits.has(nom)) ? '' : nom) : null; if (ou) dits.add(nom); // le reçu nomme chaque horizon une fois
+    items.push({ cle: t.id, role, h, s, c: jour ? CREME[pair++ % 2] : couleur(v), t: jour ? '#000' : encre(v), texte: texte(t), quand: q, ou, lieu: estRecu || jour ? nom : '' });
+  }
+  const suite = (cle, h, c, t, texte) => items.push({ cle, role: 'suite', h, s: 20, c, t, texte, quand: '', ou: null });
+  if (deplie) {
+    let s = 36;
+    l.forEach((t, i) => bande(t, 'tache', 0, s = Math.round(Math.max(20, Math.min(s, [36, 29, 25, 22][i] || 20, G.W * 5 / texte(t).length)))));
+    jours.forEach(t => bande(t, 'jour', 0, 20));
+    suite('+', MINI, items.at(-1).c, items.at(-1).t, estRecu ? '' : 'refermer'); // dessous() y écrit ce qui reste plus bas
+    return { items, reste: true };
+  }
+  const jmax = haut < 430 ? 1 : 2, jv = jours.length <= jmax ? jours : jours.slice(0, jmax - 1), caches = jours.length - jv.length;
+  const libre = haut - (jv.length + !!caches) * G.pli;
+  const long = n > 1 && texte(l[0]).length > 60; // un long texte en tête prend de la place à ses voisines
+  const max = estRecu ? 6 : Math.max(1, Math.min(long && n > 2 && G.W > 430 ? 3 : 4, Math.floor((libre - 130) / MINI)));
+  const k = n <= max ? n : Math.max(1, max - 1), place = libre - (k < n ? MINI : 0);
+  const hs = k ? PARTS[k - 1].map((p, i) => Math.round(MINI + Math.max(0, p * place - MINI) * (i && long ? .4 : 1))) : [];
+  if (k) hs[0] += place - hs.reduce((a, b) => a + b);
+  l.slice(0, k).forEach((t, i) => bande(t, i ? 'tache' : 'une', hs[i], Math.min(36, Math.max(20, hs[i] * .38))));
+  if (k < n) suite('+', MINI, couleur(u.get(l[k].id)), encre(u.get(l[k].id)), `et ${compter(n - k, 'autre')}`);
+  jv.forEach(t => bande(t, 'jour', G.pli, 20));
+  if (caches) suite('+jours', G.pli, CREME[pair % 2], '#000', `${jv.length ? 'et ' + compter(caches, 'autre') : compter(caches, 'chose')} chaque jour`);
+  return { items, reste: k < n || caches > 0 };
+}
+function plan() {
+  // Les zones : les trois horizons, puis une par catégorie. Celle d'une tâche ouverte reste sur la réglette même vidée, pour pouvoir y revenir.
+  const noms = Tete.cats(), retenue = ui.ouvert && origine?.cat, zc = (retenue && !noms.includes(retenue) ? [...noms, retenue].sort((a, b) => a.localeCompare(b, 'fr')) : noms).map(c => '#' + c);
+  const zones = [...H, ...zc], pris = new Set();
+  // shortcut: la couleur d'une catégorie est tirée de son nom, donc deux catégories peuvent viser la même et l'une en changer ; à enregistrer avec la catégorie si ça gêne
+  GAMMES = [...CIEL, ...zc.map(z => { let k = [...z].reduce((a, c) => (a * 31 + c.codePointAt(0)) >>> 0, 7) % TONS.length; for (let i = 1; i < TONS.length && pris.has(k); i++) k = (k + 1) % TONS.length; pris.add(k); return TONS[k]; })];
+  const l = Object.fromEntries([...zones, 'daily'].map(h => [h, Tete.visibles(h)])), u = new Map();
+  zones.forEach((h, z) => Tete.nuancer(l[h], 3 * z).forEach((v, id) => u.set(id, v)));
+  const lc = zc.filter(h => l[h].length); // une catégorie n'a son onglet que tant qu'elle contient quelque chose
+  const la = E.taches.length ? [...H.filter(h => h === 'now' || l[h].length), ...(lc.length ? ['cats'] : [])] : [];
+  if (!(ui.vue[0] === '#' ? lc : la).includes(ui.vue)) { ui.vue = 'now'; ui.deplie = false; }
+  if (ui.vue[0] === '#') ui.cat = ui.vue;
+  const montree = lc.includes(ui.cat) ? ui.cat : lc[0]; // fermée, la feuille des catégories garde la dernière regardée
+  const haut = G.total - Math.max(0, la.length - 1) * G.pli; let y = 0;
+  const f = [...H, 'cats'].map(h => {
+    if (!la.includes(h)) return { h, y: G.total, items: [] };
+    const k = h === 'cats' ? montree : h, ouverte = k === ui.vue, jours = h === 'now' ? l.daily : [], ici = y; y += ouverte ? haut : G.pli;
+    let b = bandes(l[k], jours, haut, u);
+    const deplie = ouverte && (ui.deplie &&= b.reste); if (deplie) b = bandes(l[k], jours, haut, u, true);
+    const v = l[k].length ? u.get(l[k][0].id) : null;
+    return { h, la: true, ouverte, deplie, y: ici, haut, items: b.items, n: l[k].length, c: v == null ? 'transparent' : couleur(v), t: v == null ? '#fff' : encre(v),
+      onglets: h === 'cats' && lc.map(z => ({ v: z, n: l[z].length, c: couleur(u.get(l[z][0].id)), choisi: z === ui.vue })) };
+  });
+  const vide = !l.now.length; // plus rien pour aujourd'hui : on voit le noir, au-dessus de ce qui reste en bas
+  return { f, l, u, vide, zones, bas: Math.max(0, la.length - 1) * G.pli + f[0].items.reduce((a, x) => a + x.h, 0), recu: ['now', 'daily', 'soon', 'someday', ...zc].flatMap(h => l[h]).filter(t => ui.recu?.ids.has(t.id)) };
+}
+
+/* ---------- composer un texte ---------- */
+function ecrireMots(el, t, q = '') { // un span par mot ; des mots liés par une espace insécable ne se séparent pas
+  el.replaceChildren();
+  t.trim().replace(/ (?=[:;!?»%€])/g, ' ').split(/[ \t\r\n]+/).forEach(g => {
+    const ms = g.split(/ (?=[\p{L}\d])/u).map(m => span('m', m)), lies = ms.length > 1 && span('g');
+    if (lies) ms.forEach((m, i) => lies.append(i ? ' ' : '', m));
+    el.append(lies || ms[0], ' ');
+  });
+  if (q) { const g = span('g'); q.split(' ').forEach((m, i) => g.append(i ? ' ' : '', span('m q', m))); el.append(g, ' '); }
+}
+const LIANT = /^(\d+|à|au|aux|avec|ce|ces|cet|cette|chez|dans|de|des|du|en|et|la|le|les|leur|leurs|ma|mes|mon|nos|notre|ou|par|pour|que|qui|sa|sans|ses|son|sur|ta|tes|ton|un|une|vers|vos|votre)$/i;
+const toise = document.createElement('canvas').getContext('2d'), FONTE = '500 200px ' + getComputedStyle(document.body).fontFamily, poids = new Map();
+const peser = t => { if (!poids.has(t)) { toise.font = FONTE; poids.set(t, toise.measureText(t).width / 200); } return poids.get(t); }; // en em
+const serre = s => Math.max(-.05, -.014 - s / 2000), interligne = s => 1.16 - s / 560; // les deux règles de .grand, en em
+// Pour chaque taille, la meilleure façon de couper : lignes équilibrées, pas d'article en bout de ligne.
+// On garde la plus grande taille, quitte à en céder un peu pour une meilleure coupe.
+// ligne : ce que coûte chaque ligne de plus. glouton : couper comme un champ de saisie.
+function composer(el, haut, max, min, large, ligne = .02, glouton) {
+  el.querySelectorAll('br').forEach(b => b.remove());
+  const esp = peser(' '), lire = e => { const t = e.textContent; return { e, n: t.length, w: peser(t), lie: LIANT.test(t), q: !!e.querySelector('.q') }; };
+  const u = [...el.children].map(e => (e.hidden = false, lire(e)));
+  const long = (x, s) => s * (x.w + x.n * serre(s)), espace = s => s * (esp + serre(s));
+  function couper(s, L) {
+    const vu = new Map();
+    return (function suite(i, l) {
+      if (i === u.length) return { cout: 0, debuts: [] };
+      const cle = i * 1000 + l; if (l >= L) return null; if (vu.has(cle)) return vu.get(cle);
+      let mieux = null;
+      for (let j = i, x = -espace(s); j < u.length; j++) {
+        x += espace(s) + long(u[j], s);
+        const n = x <= large(l, s) ? 1 : j === i && s === min ? Math.ceil(x / large(l, s) * 1.05) : 0; if (!n) break; // un mot sans fin prend plusieurs lignes, à la plus petite taille seulement
+        const r = suite(j + 1, l + n), vide = Math.max(0, 1 - x / large(0, s));
+        const cout = r && r.cout + ligne + (j === u.length - 1 ? (l && vide > .65 ? .1 : 0) : .16 * vide * vide + (u[j].lie ? .4 : 0));
+        if (glouton) mieux = r && { cout: 0, debuts: [i, ...r.debuts] };
+        else if (r && (!mieux || cout < mieux.cout)) mieux = { cout, debuts: [i, ...r.debuts] };
+        if (n > 1) break;
+      }
+      vu.set(cle, mieux); return mieux;
+    })(0, 0);
+  }
+  const chercher = de => {
+    let choix = null;
+    for (let s = de; s >= min && !(choix && Math.log(s) <= choix.note); s--) {
+      const c = couper(s, Math.min(40, Math.floor((haut + 1) / (s * interligne(s)))));
+      if (c && (!choix || Math.log(s) - c.cout > choix.note)) choix = { s, note: Math.log(s) - c.cout, debuts: c.debuts };
+    }
+    return choix;
+  };
+  max = Math.max(min, Math.floor(max));
+  let choix = chercher(max), tronque = false;
+  while (!choix) { // même la plus petite taille déborde : on abrège la fin, jamais l'échéance
+    const i = u.length - 1 - (u.at(-1).q ? 1 : 0), x = u[Math.max(0, i - 1)], m = x.e.matches('.m') ? x.e : x.e.lastElementChild; tronque = true;
+    if (i > 0) { u[i].e.hidden = true; u.splice(i, 1); if (x.lie && i > 1) continue; m.textContent = m.textContent.replace(/[,.…]*$/, '…'); }
+    else if (x.n > 4) m.textContent = m.textContent.replace(/.{1,3}…?$/, '…');
+    else { choix = { s: min, debuts: [0] }; break; }
+    Object.assign(x, lire(x.e)); choix = chercher(min);
+  }
+  el.style.setProperty('--s', choix.s);
+  const colles = new Set(); // unités à lier à la suivante pour qu'un champ de saisie retrouve ces coupes tout seul
+  choix.debuts.forEach((d, k) => {
+    if (!k) return;
+    const larg = (a, b) => u.slice(a, b).reduce((t, x) => t + espace(choix.s) + long(x, choix.s), 0), fin = choix.debuts[k + 1] ?? u.length;
+    for (let j = d; j < fin - 1 && larg(choix.debuts[k - 1], j + 1) - espace(choix.s) <= large(k - 1, choix.s); j++) colles.add(u[j].e);
+  });
+  for (const d of choix.debuts.slice(1)) u[d].e.before(document.createElement('br'));
+  return { s: choix.s, tronque, colles };
+}
+
+/* ---------- dessiner une bande ---------- */
+function remplir(li, x) {
+  li.dataset.role = x.role;
+  li.style.setProperty('--c', x.c); li.style.setProperty('--t', x.t);
+  li.style.height = x.h ? x.h + 'px' : ''; li.style.minHeight = x.h ? '' : Math.max(54, Math.round(x.s * 2.2)) + 'px';
+  const cle = x.texte + '\n' + x.quand, [corps, fait] = li.querySelectorAll('button'), suite = x.role === 'suite';
+  if (li.dataset.texte !== cle) { ecrireMots(li.querySelector('.txt'), x.texte + (x.quand === 'en retard' ? ',' : ''), x.quand); li.dataset.texte = cle; }
+  fait.hidden = suite || x.ou != null; // le reçu se relit, il ne se coche pas
+  corps.setAttribute('aria-label', suite ? x.texte : `Ouvrir : ${[x.texte, x.quand, x.lieu].filter(Boolean).join(', ')}`);
+  fait.setAttribute('aria-label', `${li.classList.contains('arme') ? 'Valider pour de bon' : 'Fait'} : ${x.texte}`);
+  suite ? corps.setAttribute('aria-expanded', ui.deplie) : corps.removeAttribute('aria-expanded');
+  li.querySelector('.ou').textContent = x.ou || '';
+}
+function dimensionner(li, x, plafond) {
+  const txt = li.querySelector('.txt'), une = x.role === 'une', rondLa = une && x.ou == null;
+  const etroit = G.W < 360 && !une && x.ou != null; // reçu sur petit écran : ne garder à droite que la place de l'étiquette, sinon « apprendre… » s'abrège devant du vide
+  const etiq = x.ou ? G.m + Math.ceil(Math.min(G.W * .4, peser(x.ou) * 18)) + 20 : G.m; // la place de l'étiquette : un nom de catégorie peut être long
+  const droite = une ? G.m : etroit ? etiq : x.ou != null ? Math.max(136, etiq) : G.m + 62;
+  li.querySelector('.corps').style.paddingRight = etroit || droite > 136 ? droite + 'px' : ''; // une bande qui change de rôle rend sa marge
+  const place = G.W - G.m - droite - 1, dispo = s => x.h - 80 + .11 * s;
+  const large = (l, s) => place + .04 * s - (rondLa && (l + 1) * s * interligne(s) > dispo(s) - 72 ? 82 : 0); // la première contourne son rond
+  const c = une ? composer(txt, x.h - 76, Math.min(G.W * .21, 108), 24, large)
+    : x.h ? composer(txt, x.h - 14, Math.min(x.s, plafond, x.role === 'tache' ? Math.max(20, plafond * .84) : 99), 18, large, .25) // jamais plus gros que la bande du dessus
+    : composer(txt, Infinity, x.s, x.s, large);
+  if (c.tronque) li.removeAttribute('data-texte');
+  li.style.setProperty('--s', c.s);
+  // Si le lecteur impose son propre espacement, le texte peut dépasser sa bande : on le réduit jusqu'à ce qu'il tienne.
+  // Mesuré sans rectangles, pour qu'un mouvement en cours ne compte pas : la première part du haut (56 - .11 s, comme le CSS), les autres sont centrées.
+  const bas = () => une ? 56 - .11 * c.s + txt.scrollHeight : (x.h + txt.offsetHeight) / 2;
+  for (let s = c.s; x.h && s > 16 && bas() > x.h + 1;) txt.style.setProperty('--s', s = Math.floor(s * .92));
+  return c.s;
+}
+// Une liste qui défile dit ce qui reste plus bas : « et trois autres », de la couleur de la suivante ; tout en bas, « refermer » (le reçu, lui, n'a plus rien à dire).
+function dessous(boite, pose) { // pose : la liste vient d'être peinte
+  if (!boite.classList.contains('deplie')) return;
+  const lis = [...(boite === recu ? recu : boite.querySelector('.bandes')).children], suite = lis.pop(); if (suite?.dataset.role !== 'suite' || !lis.length) return;
+  if (pose && boite.scrollHeight > boite.clientHeight + 1) { // au repos aucune bande n'est tranchée : celles qui tiennent en entier se partagent la place jusqu'à la bande collante
+    const place = boite.clientHeight - MINI - lis[0].offsetTop, hs = lis.map(li => parseFloat(getComputedStyle(li).height)); // hauteurs exactes, qu'un mouvement en cours ne fausse pas
+    let k = 0, somme = 0; while (somme + hs[k] <= place) somme += hs[k++]; // k bandes tiennent en entier (jamais toutes : la liste déborde)
+    for (let j = 0; j < k; j++) lis[j].style.minHeight = hs[j] + (place - somme) / k + 'px';
+  }
+  const fin = boite.scrollTop + boite.clientHeight, i = fin >= boite.scrollHeight - 2 ? -1 : lis.findIndex(li => li.offsetTop + li.offsetHeight / 2 > fin - MINI), n = i < 0 ? 0 : lis.length - i; // dessous : son milieu est caché, on ne la lit plus
+  if (!pose && suite.dataset.dessous === String(n)) return;
+  const voisine = lis[i < 0 ? lis.length - 1 : i].style;
+  const x = { role: 'suite', h: MINI, s: 20, quand: '', ou: null, texte: n ? `et ${compter(n, 'autre')}` : boite === recu ? '' : 'refermer', c: voisine.getPropertyValue('--c'), t: voisine.getPropertyValue('--t') };
+  suite.dataset.dessous = n; remplir(suite, x); dimensionner(suite, x, 99);
+  if (!x.texte && suite.contains(document.activeElement)) lis.at(-1).querySelector('button').focus({ preventScroll: true }); // elle s'éteint : le focus passe à la dernière tâche
+  suite.style.visibility = x.texte ? '' : 'hidden'; if (n || boite === recu) suite.querySelector('.corps').removeAttribute('aria-expanded'); // « et trois autres » fait défiler, seul « refermer » replie
+}
+
+/* ---------- mouvement : chaque chose part d'où elle était ---------- */
+const bouge = (el, de, ms = 600, o = {}) => reduit.matches ? null : el.animate([de, o.vers || {}], { duration: ms, easing: DOUX, fill: 'backwards', ...o });
+const calmer = racine => racine.getAnimations({ subtree: true }).forEach(a => { if (!(a instanceof CSSTransition || a instanceof CSSAnimation)) a.cancel(); });
+function photo(li, O = { left: 0, top: 0 }) { // O : l'origine, pour ignorer le mouvement de la feuille elle-même
+  const de = el => { const r = rect(el); return { left: r.left - O.left, top: r.top - O.top, width: r.width, height: r.height }; }, txt = li.querySelector('.txt');
+  return { fond: de(li.querySelector('.fond')), txt: de(txt), s: parseFloat(getComputedStyle(txt).fontSize), coupes: txt.querySelectorAll('br').length, rond: de(li.querySelector('.cercle')), texte: txt.textContent };
+}
+function glisserFond(el, a, b, o) { bouge(el, { transform: `translate(${a.left - b.left}px, ${a.top - b.top}px) scale(${a.width / b.width}, ${a.height / b.height})` }, 600, o); }
+function glisserRond(el, a, b) {
+  if (a.width && b.width) bouge(el, { transform: `translate(${a.left + a.width / 2 - b.left - b.width / 2}px, ${a.top + a.height / 2 - b.top - b.height / 2}px) scale(${a.width / b.width})` });
+  else if (b.width) bouge(el, { opacity: 0 }, 360, { delay: 160 });
+}
+function glisser(li, a, b) {
+  glisserFond(li.querySelector('.fond'), a.fond, b.fond); glisserRond(li.querySelector('.cercle'), a.rond, b.rond);
+  const txt = li.querySelector('.txt');
+  if (a.texte === b.texte && a.coupes === b.coupes) bouge(txt, { transform: `translate(${a.txt.left - b.txt.left}px, ${a.txt.top - b.txt.top}px) scale(${a.s / b.s})` });
+  else bouge(txt, { opacity: 0, translate: `0 ${Math.max(-18, Math.min(18, a.txt.top - b.txt.top))}px` }, 420, { delay: 90 }); // coupé autrement : le texte se recompose sur place
+}
+function naitre(li, y, b) { // une bande nouvelle s'ouvre à la jointure de ses voisines
+  glisserFond(li.querySelector('.fond'), { ...b.fond, top: y, height: 0 }, b.fond);
+  for (const el of li.querySelectorAll('.txt, .cercle, .ou')) bouge(el, { opacity: 0 }, ui.deplie ? 300 : 420, { delay: ui.deplie ? 300 : 130 }); // dépliée : les textes naissent une fois les bandes passées
+}
+function distribuer(ol) {
+  [...ol.children].forEach((li, i) => {
+    bouge(li, { clipPath: 'inset(0 0 100% 0)' }, 700, { vers: { clipPath: 'inset(0 0 0 0)' }, delay: 80 * i });
+    li.querySelectorAll('.m').forEach((m, j) => bouge(m, { transform: 'translateY(.4em)', opacity: 0 }, 520, { delay: 80 * i + 110 + 18 * Math.min(j, 12) }));
+    for (const el of li.querySelectorAll('.cercle, .ou')) bouge(el, { opacity: 0 }, 360, { delay: 80 * i + 300 });
+  });
+}
+// Le rond de « fait » s'ouvre comme une pupille sur ce qui vient ensuite.
+function pupille(el, rondEl) {
+  const C = rect(el), r = rect(rondEl), x = r.left + r.width / 2 - C.left, y = r.top + r.height / 2 - C.top;
+  el.style.setProperty('--tx', x + 'px'); el.style.setProperty('--ty', y + 'px'); el.classList.add('troue');
+  return el.animate([{ '--trou': '0px' }, { '--trou': Math.hypot(Math.max(x, C.width - x), Math.max(y, C.height - y)) + 'px' }], { duration: 620, easing: 'cubic-bezier(.6,0,.18,1)', fill: 'both' }).finished.catch(() => {});
+}
+
+// mode : 'glisse' (chaque chose part d'où elle était), 'sec' (sans mouvement), 'donne' (distribuée une à une).
+// habiller change l'allure de la boîte, une fois la position de départ relevée.
+function peindre(ol, items, mode, habiller) {
+  const glisse = mode === 'glisse' && !reduit.matches, boite = ol.parentNode, restes = boite.querySelector(':scope > .restes'), vues = ol.vues ||= new Map(), avant = new Map();
+  const actif = ol.contains(document.activeElement) ? document.activeElement : null, place = [...ol.children].indexOf(actif?.closest('.bande'));
+  if (glisse) { const O = rect(boite); for (const [cle, li] of vues) avant.set(cle, photo(li, O)); }
+  calmer(ol); habiller?.();
+  const garde = new Set(items.map(x => x.cle));
+  for (const [cle, li] of vues) if (!garde.has(cle)) {
+    vues.delete(cle);
+    if (!glisse || !restes) { li.remove(); continue; }
+    const r = avant.get(cle).fond; li.inert = true; // elle reste dessous, ses voisines se referment sur elle
+    Object.assign(li.style, { position: 'absolute', top: r.top + boite.scrollTop + 'px', height: r.height + 'px' });
+    restes.append(li); setTimeout(() => li.remove(), 580);
+  }
+  items.forEach((x, i) => {
+    let li = vues.get(x.cle);
+    if (!li) { li = $('modele').content.firstElementChild.cloneNode(true); li.dataset.cle = x.cle; vues.set(x.cle, li); }
+    if (ol.children[i] !== li) ol.insertBefore(li, ol.children[i] || null);
+    remplir(li, x);
+  });
+  items.reduce((plafond, x) => dimensionner(vues.get(x.cle), x, plafond), 99);
+  const defile = ol.closest('.deplie'); if (defile) dessous(defile, true); // avant de relever les positions d'arrivée
+  if (actif && actif !== document.activeElement) (actif.isConnected && !actif.closest('[inert]') ? actif : ol.children[Math.min(place, ol.children.length - 1)]?.querySelector('button') || action).focus({ preventScroll: true });
+  if (glisse) {
+    const O = rect(boite), apres = items.map(x => [vues.get(x.cle), photo(vues.get(x.cle), O)]);
+    let bord = apres[0]?.[1].fond.top || 0;
+    for (const [li, b] of apres) { const a = avant.get(li.dataset.cle); a ? (glisser(li, a, b), bord = a.fond.top + a.fond.height) : naitre(li, bord, b); }
+  }
+  if (mode === 'donne') distribuer(ol);
+}
+
+/* ---------- tout redessiner ---------- */
+const enVoix = () => ['demarre', 'ecoute', 'finit'].includes(E.voix);
+const feuille = Object.fromEntries([...feuilles.children].map(f => [f.dataset.h, f]));
+const liste = () => ui.recu ? recu : feuille[ui.vue[0] === '#' ? 'cats' : ui.vue].querySelector('.bandes');
+// Ce qui, à l'écran, mène à un horizon ou à une catégorie : le nom de sa feuille, ou son onglet.
+const porte = h => h[0] === '#' ? [...feuille.cats.querySelector('.nom').children].find(b => b.dataset.v === h) : feuille[h].querySelector('.nom');
+let pret = false, police = false, deja = false, lent = false, figeVide = true, etatNoir = 'charge', jourVu = '', minuteurNoir, reprise = null, P;
+function rendre(mode = 'glisse') {
+  if (!G.H) mesurer();
+  jourVu = new Date().toDateString(); deja ||= E.taches.length > 0; P = plan();
+  if (ui.recu && !P.recu.length) { ui.recu = null; viderRecu(); }
+  if (!pret && E.charge && E.voixSue && police) { pret = true; mode = 'donne'; }
+  const couvre = enVoix() || E.occupe || ui.ecrit || !!ui.recu;
+  if (!couvre) figeVide = P.vide;
+  etatNoir = E.occupe ? 'trie' : enVoix() ? 'voix' : ui.ecrit ? 'ecrit' : ui.recu ? 'recu' : !pret ? 'charge' : P.vide ? 'titre' : '';
+  if (pret) for (const f of P.f) poserFeuille(f, couvre || ui.ouvert ? 'sec' : mode);
+  poserNoir(couvre); dessinerNoir(); dessinerRecu(mode); dessinerPied();
+  feuilles.inert = couvre || !!ui.ouvert || !pret; recu.inert = !!ui.ouvert || !ui.recu; pied.inert = !!ui.ouvert;
+  cible = cibles(); animerFils();
+  if (ui.ouvert) suivreFiche();
+  if (pret && reprise) { const r = reprise; reprise = null; ouvrir(...r); } // une correction interrompue par une nouvelle version
+}
+let enAttente = false;
+const demander = () => { if (!enAttente) { enAttente = true; queueMicrotask(() => { enAttente = false; rendre(); }); } };
+
+// La feuille des catégories porte un onglet par catégorie, chacun de sa couleur ; celui de la catégorie ouverte se fond dans sa première bande.
+function onglets(boite, tous) {
+  const garde = new Set(tous.map(o => o.v)), perdu = boite.contains(document.activeElement) && !garde.has(document.activeElement.dataset.v);
+  for (const b of [...boite.children]) if (!garde.has(b.dataset.v)) b.remove();
+  tous.forEach((o, i) => {
+    let b = [...boite.children].find(x => x.dataset.v === o.v);
+    if (!b) { b = document.createElement('button'); b.dataset.v = o.v; b.append(span('', o.v.slice(1))); }
+    if (boite.children[i] !== b) boite.insertBefore(b, boite.children[i] || null);
+    b.style.setProperty('--c', o.c); b.setAttribute('aria-expanded', o.choisi); b.setAttribute('aria-disabled', o.choisi);
+    b.dataset.dit = o.choisi ? '' : `${o.v.slice(1)} : ${compter(o.n, 'chose')}.`;
+    if (o.choisi && boite.dataset.vu !== o.v) { // l'onglet ouvert vient en vue, la bande commençant au début d'un onglet : aucun nom coupé à gauche
+      boite.dataset.vu = o.v; boite.scrollLeft = [...boite.children].find(x => b.offsetLeft + b.offsetWidth - x.offsetLeft <= boite.clientWidth)?.offsetLeft ?? b.offsetLeft;
+    }
+  });
+  if (!tous.some(o => o.choisi)) delete boite.dataset.vu; // fermée, elle reste où tu l'as laissée
+  if (perdu) (boite.firstElementChild || action).focus({ preventScroll: true }); // sa catégorie vient de se vider
+}
+function poserFeuille(f, mode) {
+  const el = feuille[f.h], ol = el.querySelector('.bandes'), nom = el.querySelector('.nom button');
+  if (!f.la && el.contains(document.activeElement) || !f.ouverte && ol.contains(document.activeElement)) (action.hidden ? rond : action).focus({ preventScroll: true }); // la feuille s'en va avec sa dernière tâche, ou se referme parce que sa catégorie s'est vidée
+  el.inert = !f.la; ol.inert = !f.ouverte; el.style.setProperty('--y', f.y + 'px');
+  el.style.visibility = E.taches.length ? '' : 'hidden'; // plus rien nulle part : aucune feuille ne traverse le noir
+  if (!f.la) return; // plus rien dans cet horizon : sa feuille passe derrière le pied
+  el.style.setProperty('--c', f.c); el.style.setProperty('--t', f.t);
+  if (f.onglets) onglets(el.querySelector('.nom'), f.onglets);
+  else { nom.setAttribute('aria-expanded', f.ouverte); nom.setAttribute('aria-disabled', f.ouverte); }
+  if (!f.onglets) nom.dataset.dit = f.ouverte ? '' : f.h === 'now' ? 'retour à maintenant.' : f.h === 'soon' ? `${compter(f.n, 'chose')} à venir.` : `${compter(f.n, 'envie')} au chaud.`;
+  const habiller = () => { if (!f.deplie) el.scrollTop = 0; el.className = ['feuille', f.ouverte && 'ouverte', f.deplie && 'deplie', !f.n && 'rien'].filter(Boolean).join(' '); el.style.height = f.haut + 'px'; };
+  const sig = JSON.stringify([f.items, f.haut, f.deplie]);
+  if (sig === el.sig) return habiller();
+  el.sig = sig; peindre(ol, f.items, f.ouverte ? mode : 'sec', habiller);
+}
+// Au repos le noir est sous les feuilles. Pour parler, il monte du pied et recouvre tout ;
+// s'il est déjà visible (plus rien pour aujourd'hui), ce sont les feuilles qui descendent.
+function poserNoir(couvre) {
+  const haut = couvre && !figeVide, c = noir.classList;
+  carte.dataset.noir = etatNoir; feuilles.classList.toggle('baissees', couvre && figeVide);
+  noir.inert = !!ui.ouvert || !['titre', 'ecrit'].includes(etatNoir); saisie.inert = etatNoir !== 'ecrit'; accueil.inert = etatNoir !== 'titre';
+  if (haut === c.contains('haut')) return;
+  clearTimeout(minuteurNoir);
+  if (haut) { if (!c.contains('bas')) { c.add('pret'); noir.offsetHeight; } c.remove('pret', 'bas'); c.add('haut'); }
+  else { c.replace('haut', 'bas'); minuteurNoir = setTimeout(() => c.remove('bas'), 640); }
+}
+function sansTransition(faire) { carte.classList.add('net'); noir.classList.remove('haut', 'bas', 'pret'); faire(); carte.offsetHeight; carte.classList.remove('net'); }
+
+/* ---------- le noir : accueil, dictée, écriture ---------- */
+function motsAccueil() {
+  if (!E.taches.length && deja) return [['mindspace'], 'plus rien à faire, nulle part.'];
+  if (!E.taches.length) return [['vide', 'ta tête'], E.voix === 'absente' ? 'écris tout ce que tu as à faire, ou dicte avec le micro de ton clavier.' : 'dis tout ce que tu as à faire, en vrac, comme ça vient.', E.sauvegarde ? 'je trie. chaque chose prend sa couleur.' : 'attention : ici, rien n’est gardé quand tu fermes.'];
+  if (P.l.daily.length) return [['presque'], 'il ne reste que le quotidien.'];
+  const demain = P.l.soon.find(t => quand(t) === 'demain');
+  return [['mindspace'], 'plus rien pour aujourd’hui.', demain && `demain : ${texte(demain)}.`];
+}
+function dessinerNoir() {
+  carte.classList.toggle('vierge', !E.taches.length);
+  if (etatNoir === 'titre') {
+    const [t, ...p] = motsAccueil(), cle = JSON.stringify([t, p, G.W, G.H, P.bas]);
+    if (accueil.dataset.cle !== cle) {
+      accueil.dataset.cle = cle;
+      sous.replaceChildren(...p.filter(Boolean).map(x => span('', x)));
+      const reste = G.total - P.bas - accueil.offsetTop - sous.offsetHeight - 40;
+      titre.style.setProperty('--s', Math.floor(Math.min(G.W * .25, G.H * .165, reste / t.length / .92, ...t.map(l => (G.W - 2 * G.m) / (peser(l) - .05 * l.length)))));
+      titre.replaceChildren(...t.flatMap(l => { const e = span('', l); e.style.marginLeft = -{ v: .022, t: .05, l: .075, p: .075, m: .075 }[l[0]] + 'em'; return [e, ' ']; })); // aligné sur l'encre de Geist, pas sur la chasse
+      const trop = () => accueil.offsetTop + accueil.offsetHeight > G.total - P.bas - 13 || [...titre.children].some(e => e.scrollWidth > e.clientWidth + 1); // le lecteur impose son espacement : le titre rapetisse
+      for (let s = +titre.style.getPropertyValue('--s'); s > 24 && trop();) titre.style.setProperty('--s', s = Math.floor(s * .92));
+    }
+  }
+  const dits = !enVoix() && !E.occupe ? null : E.brouillon.trim() ? E.brouillon.trim().split(/\s+/) : E.voix === 'demarre' ? [] : null;
+  if (!dits) return;
+  while (dictee.children.length > dits.length) dictee.lastElementChild.remove();
+  dits.forEach((m, i) => {
+    const e = dictee.children[i];
+    if (e) { if (e.textContent !== m + ' ') e.textContent = m + ' '; return; }
+    const b = span('', m + ' '); dictee.append(b);
+    if (!E.occupe) bouge(b, { opacity: 0, transform: 'translateY(.28em)' }, 380);
+  });
+  const trop = dictee.scrollHeight > dictee.clientHeight + 24; dictee.classList.toggle('long', trop);
+  dictee.scrollTo({ top: trop ? dictee.scrollHeight : 0, behavior: reduit.matches ? 'auto' : 'smooth' });
+}
+
+/* ---------- le reçu : tout ce que tu viens de dire, d'un coup d'œil ---------- */
+function dessinerRecu(mode) {
+  if (!ui.recu) return;
+  const deplie = P.recu.length > 6, { items } = bandes(P.recu, [], G.total, P.u, deplie, true), sig = JSON.stringify([items, G.total]);
+  recu.hidden = false;
+  if (sig === recu.sig) return;
+  recu.sig = sig; peindre(recu, items, ui.ouvert ? 'sec' : mode, () => { if (!deplie) recu.scrollTop = 0; recu.classList.toggle('deplie', deplie); });
+}
+const viderRecu = () => { recu.scrollTop = 0; recu.hidden = true; recu.sig = ''; peindre(recu, [], 'sec'); };
+// « ok » : chaque bande va se ranger à sa place, dans aujourd'hui ou dans la feuille de son horizon.
+function ranger() {
+  if (!ui.recu) return;
+  if (recu.contains(document.activeElement)) rond.focus({ preventScroll: true }); // les bandes s'en vont : le focus va sur le rond, comme après « ok »
+  recu.vues?.get('+')?.remove(); // « et trois autres » n'a nulle part où aller
+  const partent = [...recu.children].map(li => [li, rect(li.querySelector('.fond'))]);
+  calmer(recu); ui.recu = ui.msg = null; ui.vue = 'now'; ui.deplie = false;
+  sansTransition(() => rendre('sec'));
+  if (reduit.matches) return viderRecu();
+  partent.forEach(([li, a]) => {
+    const la = chez(li.dataset.cle), b = rect(la || pied), t = li.querySelector('.txt'), u = la?.querySelector('.txt');
+    li.querySelectorAll(Math.abs(b.top - a.top) < 2 && u?.innerHTML === t.innerHTML && getComputedStyle(u).fontSize === getComputedStyle(t).fontSize ? '.ou' : '.txt, .ou').forEach(x => bouge(x, {}, 150, { vers: { opacity: 0 }, fill: 'both' })); // une bande qui ne change pas de place garde son texte allumé, s'il y est écrit pareil
+    bouge(li.querySelector('.fond'), {}, 580, { vers: { transform: `translateY(${b.top - a.top}px) scaleY(${b.height / a.height})` }, fill: 'both' });
+    bouge(li, {}, 200, { vers: { opacity: 0 }, delay: 380, fill: 'both' });
+  });
+  setTimeout(() => { if (!ui.recu) viderRecu(); }, 590);
+}
+// Où se trouve une tâche à l'écran : sa bande, la ligne « et trois autres » qui la cache, ou la feuille fermée de son horizon.
+function chez(id) {
+  const vues = liste().vues, t = tache(id); if (vues?.has(id)) return vues.get(id);
+  if (!t || ui.recu) return null;
+  const jour = t.when === 'daily', h = jour ? 'now' : Tete.horizon(t);
+  return h === ui.vue ? vues?.get(jour ? '+jours' : '+') : porte(h);
+}
+
+/* ---------- le pied : une ligne, un rond ---------- */
+let silence = false, minuteurSilence, minuteurMsg, minuteurTri, longTri = false, vuFocus = -1e9;
+carte.addEventListener('focusin', () => { vuFocus = performance.now(); });
+function dire(mots, action, faire, ms = 8000) {
+  ui.msg = { mots, action, faire }; clearTimeout(minuteurMsg); $('mots').textContent = ''; // redit même si les mots sont les mêmes
+  // Un message attend que tu aies fini d'écrire ou de parler. « annuler » attend aussi la fiche ouverte, et le clavier qui chemine vers lui.
+  const attend = () => ui.ecrit || enVoix() || E.occupe || action && (ui.ouvert || document.documentElement.classList.contains('clavier') && (document.activeElement === $('action') || performance.now() - vuFocus < 8000));
+  (function finir(d) { minuteurMsg = setTimeout(() => attend() ? finir(3000) : (ui.msg = null, rendre()), d); })(ms);
+  demander();
+}
+function dessinerPied() {
+  const sansVoix = E.voix === 'absente', msg = ui.msg || ui.recu;
+  let m = '', a = '', faire = ecrire, g = sansVoix ? 'plume' : 'micro', nom = sansVoix ? 'Écrire' : 'Parler', dit = sansVoix ? '' : 'appuie et parle.', anneau = pret;
+  if (enVoix()) { m = E.voix === 'demarre' ? 'une seconde.' : E.voix === 'finit' ? 'je trie.' : !silence ? 'je t’écoute.' : E.brouillon.trim() ? 'c’est tout\u00a0? appuie.' : 'prends ton temps.'; g = 'stop'; nom = 'J’ai fini de parler'; dit = ''; }
+  else if (E.occupe) { m = 'je trie.'; g = dit = ''; nom = 'Je trie'; if (longTri) { m = 'c’est long.'; a = 'ne plus attendre'; faire = () => { longTri = false; Tete.passer(); demander(); }; } }
+  else if (ui.ecrit) { m = ui.msg && !ui.msg.action ? ui.msg.mots : ''; a = 'fermer'; faire = quitter; if (saisie.value.trim() || sansVoix) { g = 'envoi'; nom = 'Trier'; } } // « annuler » attend dessous : ici on doit pouvoir fermer
+  else if (msg) { m = msg.mots; a = msg.action || ''; faire = msg.faire; if (ui.recu) { g = 'ok'; nom = 'ok'; } }
+  else if (!pret) { m = lent ? 'une seconde.' : ''; if (!E.voixSue) g = ''; }
+  else if (!deja && !E.brouillon.trim()) { m = sansVoix ? 'appuie et écris' : 'appuie et parle'; a = sansVoix ? '' : 'ou écris'; }
+  else { m = E.sauvegarde ? '' : 'rien n’est gardé ici'; a = E.brouillon.trim() ? 'reprendre' : 'écrire'; }
+  if (g === 'ok' || g === 'envoi') { anneau = false; dit = ''; }
+  rond.dataset.dit = dit;
+  const s = ui.msg || ui.ecrit || ui.recu ? '' : ui.survol; // ce que tu pointes se raconte sur la ligne
+  if (document.activeElement === action && (!a || s)) rond.focus({ preventScroll: true }); // le bouton s'efface : le focus ne tombe pas dans le vide
+  souffle.textContent = s; mots.hidden = !!s; action.hidden = !a || !!s;
+  if (mots.textContent !== m) mots.textContent = m;
+  action.textContent = a; action.onclick = faire;
+  ligne.className = !m || !a ? '' : msg?.action || E.occupe ? 'dit' : 'deux';
+  ligne.style.fontSize = ''; for (let s = parseFloat(getComputedStyle(ligne).fontSize); s > 14 && ligne.offsetHeight > pied.clientHeight;) ligne.style.fontSize = --s + 'px'; // plutôt rapetisser qu'être rognée
+  if (rond.dataset.g !== g) { rond.dataset.g = g; const x = $('glyphes').content.querySelector(`[data-g="${g}"]`); rond.replaceChildren(...(x ? [x.cloneNode(true)] : [])); }
+  rond.setAttribute('aria-label', nom); rond.disabled = E.occupe || E.voix === 'finit';
+  rond.classList.toggle('anneau', anneau); rond.classList.toggle('tourne', rond.disabled);
+}
+const voirHaut = () => saisie.classList.toggle('long', saisie.scrollTop > 4); // du texte est passé au-dessus : le haut s'estompe
+function ecrire(garder) { ui.ecrit = true; if (garder !== true && !ui.msg?.action) ui.msg = null; saisie.value = E.brouillon; rendre(); saisie.focus({ preventScroll: true }); saisie.scrollTop = saisie.scrollHeight; voirHaut(); } // on relit par la fin, là où est le curseur
+function quitter() { ui.ecrit = false; rendre(); action.focus({ preventScroll: true }); }
+function envoyer() { if (!saisie.value.trim() || E.occupe) return; ui.ecrit = false; ui.msg = null; Tete.ajouter(saisie.value); }
+saisie.oninput = () => { Tete.brouillon(saisie.value); energie = Math.min(1.2, energie + .16); dessinerPied(); voirHaut(); };
+saisie.onscroll = voirHaut;
+// Au clavier d'un ordinateur, Entrée va à la ligne (on écrit une liste) et Ctrl ou Cmd + Entrée envoie ; sur un téléphone, la touche « envoyer » envoie.
+const tactile = matchMedia('(pointer: coarse)');
+saisie.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing && (tactile.matches ? !e.shiftKey : e.metaKey || e.ctrlKey)) { e.preventDefault(); envoyer(); } };
+noir.onclick = () => { if (etatNoir === 'titre' && !deja && E.voix === 'absente') ecrire(); };
+rond.onclick = () => {
+  if (enVoix()) return Tete.arreter();
+  if (ui.recu) return ranger();
+  if (ui.ecrit && saisie.value.trim()) return envoyer();
+  if (E.voix === 'absente') return ecrire();
+  ui.ecrit = false; ui.msg = null; ui.survol = ''; Tete.parler();
+};
+const pointer = s => { if (s !== ui.survol) { ui.survol = s; dessinerPied(); } };
+carte.addEventListener('pointerover', e => pointer(e.pointerType === 'mouse' && e.target.closest('[data-dit]')?.dataset.dit || ''));
+carte.addEventListener('pointerleave', () => pointer(''));
+
+/* ---------- ce que le coeur raconte ---------- */
+let voixAvant = E.voix, occupeAvant = false;
+Tete.on('change', () => {
+  if (occupeAvant !== E.occupe) { // un tri qui dure propose de ne plus attendre Claude
+    occupeAvant = E.occupe; longTri = false; clearTimeout(minuteurTri);
+    if (E.occupe) minuteurTri = setTimeout(() => { longTri = true; demander(); }, 15000);
+  }
+  if (voixAvant !== E.voix) {
+    const fini = E.voix === 'repos' && voixAvant !== 'absente'; voixAvant = E.voix;
+    if (E.voix === 'ecoute') ecouterSilence();
+    if (fini) setTimeout(() => { if (E.voix === 'repos' && !E.occupe && E.brouillon.trim() && !ui.ecrit && !ui.recu) ecrire(true); else if (document.activeElement === document.body) rond.focus({ preventScroll: true }); }); // écoute interrompue : on relit, avec l'explication
+  }
+  demander();
+});
+function ecouterSilence() { if (silence) { silence = false; demander(); } clearTimeout(minuteurSilence); minuteurSilence = setTimeout(() => { silence = true; demander(); }, 4500); }
+Tete.on('mot', () => { energie = Math.min(1.6, energie + .5); ecouterSilence(); if (!reduit.matches) rond.animate([{ scale: 1 }, { scale: 1.045 }, { scale: 1 }], { duration: 240, easing: 'ease-out' }); });
+Tete.on('info', ({ texte, annuler, nom }) => dire(texte, annuler && nom, annuler && (() => { annuler(); dire('annulé.', '', null, 3000); }), annuler ? (nom === 'annuler' ? 8000 : 60000) : Math.max(6000, texte.length * 110))); // « réessayer » reste : sans lui la tâche serait perdue
+Tete.on('range', ({ texte: dit, taches, rates, claude }) => {
+  if (!taches.length) { if (!rates.length) Tete.brouillon(dit); ecrire(); return dire(rates.length ? 'pas enregistré. vérifie ta connexion, puis renvoie.' : 'je n’ai rien trouvé à ranger.'); }
+  const ids = new Set(taches.map(t => t.id)), enVrac = !claude && taches.length === 1 && dit.split(/\s+/).length > 12; // le tri de secours n'a rien su séparer
+  const seul = !claude && !E.trieur; // pas de Claude ici : le tri sur l'appareil est le tri normal
+  ui.recu = rates.length
+    ? { ids, mots: `${compter(rates.length, 'chose')} ${rates.length > 1 ? 'n’ont pas été gardées' : 'n’a pas été gardée'}.`, action: 'reprendre', faire: () => { ranger(); ecrire(); } }
+    : { ids, get mots() { return claude || seul && !enVrac ? `${compter(P.recu.length, 'chose')} de moins dans ta tête.` : seul ? 'tout est resté ensemble. sépare par des virgules.' : enVrac ? 'claude n’a pas répondu. rien n’est trié.' : 'claude n’a pas répondu. j’ai trié à la louche, vérifie.'; }, // le compte suit ce qui reste sur le reçu
+        action: enVrac ? (seul ? 'reprendre' : 'réessayer') : 'tout annuler', faire: () => { toutReprendre(dit, taches); if (enVrac && !seul) envoyer(); } };
+  ui.msg = null; ui.deplie = false; ui.survol = '';
+  rendre('donne');
+  if (document.activeElement === document.body) rond.focus({ preventScroll: true });
+});
+function toutReprendre(dit, taches) { // mal compris : rien n'est rangé, et ton texte revient
+  ui.recu = null; viderRecu(); taches.forEach(Tete.retirer); Tete.brouillon(dit); ecrire();
+}
+
+/* ---------- finir, déplier, changer d'horizon ---------- */
+let tap = -1e9, gel = 0;
+carte.addEventListener('click', e => { // un double-clic ne coche pas deux tâches
+  if (!e.detail) return;
+  if (e.timeStamp - tap < 320) e.stopPropagation();
+  tap = e.timeStamp;
+}, true);
+// Cocher se fait en deux touches : la première arme le rond, la seconde valide. Sans seconde touche, il se désarme.
+let arme = null; // { id, minuteur }
+function desarmer() {
+  if (!arme) return; clearTimeout(arme.minuteur); arme = null;
+  for (const x of carte.querySelectorAll('.bande.arme')) { x.classList.remove('arme'); const f = x.querySelector('.fait'); f.setAttribute('aria-label', f.getAttribute('aria-label').replace(/^Valider pour de bon/, 'Fait')); }
+  if (ui.msg?.arme) { ui.msg = null; demander(); }
+}
+function armer(t, li) {
+  desarmer(); li.classList.add('arme'); const f = li.querySelector('.fait'); f.setAttribute('aria-label', f.getAttribute('aria-label').replace(/^Fait/, 'Valider pour de bon'));
+  arme = { id: t.id, minuteur: setTimeout(desarmer, 4000) };
+  dire('encore une fois pour valider.', '', null, 4000); ui.msg.arme = true;
+}
+async function terminer(t, li) {
+  if (!t || li.classList.contains('coche')) return;
+  if (arme?.id !== t.id || !li.classList.contains('arme')) return armer(t, li);
+  desarmer();
+  gel = performance.now() + 700; // la liste se réorganise : un second clic trop rapide toucherait une autre tâche que celle visée
+  if (li.dataset.role === 'une' && !reduit.matches) { // la première s'ouvre sur la suivante
+    const f = li.closest('.feuille'), double = f.cloneNode(true); double.inert = true; f.after(double);
+    Tete.terminer(t); sansTransition(() => rendre('sec')); pupille(double, double.querySelector('[data-role="une"] .cercle')).then(() => double.remove());
+  } else { li.classList.add('coche'); await attendre(240); li.classList.remove('coche'); Tete.terminer(t); }
+}
+carte.addEventListener('click', e => {
+  const b = e.target.closest('button'), li = b?.closest('.bande'), nom = b?.closest('.nom');
+  if (arme && !e.target.closest('.bande.arme .fait')) desarmer(); // toucher ailleurs, c'est renoncer
+  if (nom) { ui.vue = b.dataset.v || nom.parentNode.dataset.h; ui.deplie = false; ui.survol = ''; return rendre(); }
+  if (!li || li.inert || e.detail && e.timeStamp < gel) return;
+  if (li.dataset.role === 'suite') { // « et trois autres » montre la suite ; « refermer » replie
+    const boite = li.closest('.deplie');
+    const n = +li.dataset.dessous, soeurs = li.parentNode.children; // la première bande cachée monte tout en haut
+    if (boite && n) return boite.scrollTo({ top: soeurs[soeurs.length - 1 - n].offsetTop, behavior: reduit.matches ? 'auto' : 'smooth' });
+    if (ui.recu) return;
+    ui.deplie = !ui.deplie; return rendre();
+  }
+  b.className === 'fait' ? terminer(tache(li.dataset.cle), li) : ouvrir(li.dataset.cle);
+});
+carte.addEventListener('scroll', e => dessous(e.target), { capture: true, passive: true }); // la liste défile : la dernière bande recompte ce qui reste dessous
+
+/* ---------- ouvrir une tâche : sa bande prend toute la carte ---------- */
+const fondFiche = fiche.querySelector('.fond'), rondFiche = finir.firstElementChild;
+let valeur = 0, origine = null, texte0 = '', avantJour = null, minuteurGeant, jeton = 0;
+// La réglette et la carte ont la même couleur à la même hauteur. v : la place dans le ciel, de 0 à 9.
+const bloc = () => (G.H - 3 * (P.zones.length - 1)) / P.zones.length;
+const hauteurDe = v => { const z = Math.min(P.zones.length - 1, Math.floor(v / 3)); return Math.max(22, Math.min(G.H - 22, z * (bloc() + 3) + bloc() * Math.min(1, (v - 3 * z + .5) / 3))); };
+function poserReglette(v, tire) {
+  const z = Math.min(P.zones.length - 1, Math.floor(v / 3)), n = Math.min(2, tire ? Math.round(v - 3 * z) : Math.floor(v - 3 * z)), a = nomDe(P.zones[z]), b = NUANCES[Math.min(3, z)][n];
+  valeur = 3 * z + n; fiche.classList.toggle('tire', !!tire);
+  fiche.style.setProperty('--c', couleur(v)); fiche.style.setProperty('--t', encre(v)); fiche.style.setProperty('--k', hauteurDe(v) + 'px');
+  geant.children[0].textContent = a; geant.children[1].textContent = b; lieu.children[0].textContent = b ? `${a}, ` : a; lieu.children[1].textContent = b;
+  reglette.setAttribute('aria-valuenow', valeur + 1); reglette.setAttribute('aria-valuetext', b ? `${a}, ${b}` : a);
+  geant.style.removeProperty('--s'); // un long nom de catégorie rapetisse pour que chaque mot tienne sur sa ligne
+  if (z > 2) { const s = parseFloat(getComputedStyle(geant).getPropertyValue('--s')), mot = Math.max(...a.split(' ').map(peser)), place = G.W - G.rail - 2 * G.m; if (mot * s > place) geant.style.setProperty('--s', Math.floor(place / mot)); }
+}
+function railler() { // un bloc par horizon, puis un par catégorie
+  // shortcut: un bloc par catégorie ; au-delà d'une dizaine ils deviennent minces, les regrouper si ça arrive
+  const sig = GAMMES.join('|'); if (reglette.dataset.z === sig) return;
+  reglette.dataset.z = sig; reglette.querySelectorAll('i').forEach(i => i.remove());
+  $('curseur').before(...GAMMES.map(g => { const i = document.createElement('i'); i.style.background = `linear-gradient(${g.map((c, k) => `${c} ${((k + .5) / 3 * 100).toFixed(1)}%`).join(', ')})`; return i; }));
+  reglette.setAttribute('aria-valuemax', 3 * GAMMES.length);
+}
+function suivreFiche() {
+  const t = tache(ui.ouvert); if (!t) return fermer('perdue');
+  railler();
+  if (fiche.classList.contains('tire')) return;
+  const jour = t.when === 'daily';
+  fiche.classList.toggle('jour', jour); quotidien.setAttribute('aria-pressed', jour);
+  poserReglette(jour ? 0 : P.u.get(t.id) ?? cran(t));
+  if (jour) { fiche.style.setProperty('--c', CREME[0]); lieu.children[0].textContent = NOMS.daily; lieu.children[1].textContent = ''; reglette.setAttribute('aria-valuetext', NOMS.daily); }
+  lieu.children[2].textContent = quand(t); petit.textContent = texte(t); avis.textContent = ui.msg && !ui.msg.action ? ui.msg.mots : '';
+  if (avis.textContent && $('reste').contains(document.activeElement)) fiche.focus({ preventScroll: true }); // l'avis masque ces boutons : le focus ne tombe pas dans le vide
+  finir.setAttribute('aria-label', `Fait : ${texte(t)}`); fiche.setAttribute('aria-label', texte(t));
+}
+function ajusterChamp(e) {
+  const place = G.H - (G.m + 62) - (G.m + 96);
+  ecrireMots(copie, champ.value || ' ');
+  const { s, tronque, colles } = composer(copie, place, Math.min(82, G.W * .165), 20, () => copie.clientWidth - 1, .02, !!e);
+  if (!e && !tronque) champ.value = [...copie.children].filter(u => u.tagName === 'SPAN').map(u => u.textContent.replace(/ /g, ' ') + (colles.has(u) ? ' ' : ' ')).join('').trim(); // insécables effacées à l'enregistrement
+  champ.style.setProperty('--s', s); champ.style.height = 'auto'; champ.style.height = Math.min(place, champ.scrollHeight) + 'px'; champ.style.overflowY = champ.scrollHeight > place + 4 ? 'auto' : 'hidden';
+}
+const propre = s => s.trim().replace(/\s+/g, ' '), saisi = () => { const v = propre(champ.value); return v !== propre(texte0) ? v : ''; };
+
+// Le texte voyage mot à mot : le bloc grandit d'un seul tenant, et un mot renvoyé à la ligne descend puis va à gauche, sans traverser ses voisins.
+function photoMots(el) {
+  const s = parseFloat(getComputedStyle(el).fontSize);
+  return [...el.querySelectorAll('.m')].map(m => { const r = rect(m); return { x: r.left, y: r.top + r.height / 2, l: r.width, s: s * r.height / (m.offsetHeight || 1), ok: r.height > 0 }; });
+}
+const quint = t => 1 - (1 - Math.min(1, Math.max(0, t))) ** 5, PAS = [0, .03, .06, .1, .14, .19, .25, .32, .4, .5, .62, .78, 1];
+function glisserMots(el, avant) {
+  const d = avant[0]; if (reduit.matches || !d?.ok) return;
+  const s = parseFloat(getComputedStyle(el).fontSize), bord = rect(carte).right - G.m, tous = [...el.querySelectorAll('.m')], ici = tous.map(rect), o = ici[0];
+  const vols = tous.flatMap((m, i) => {
+    const r = ici[i], bx = (r.left - o.left) / s, by = (r.top - o.top) / s, neuf = !avant[i]?.ok; if (!r.height) return [];
+    const a = neuf ? { x: d.x + bx * d.s, y: d.y + by * d.s, l: r.width / s * d.s, s: d.s } : avant[i], ax = (a.x - d.x) / a.s, ay = (a.y - d.y) / a.s; // un mot nouveau (l'échéance) suit le bloc
+    return { m, r, a, ax, ay, bx, by, neuf, sens: Math.abs(by - ay) < .5 ? 0 : Math.sign(by - ay), groupe: ay.toFixed(1) + '>' + by.toFixed(1) };
+  });
+  const images = PAS.map(t => {
+    const g = quint(t), tot = quint(t * 1.9), tard = quint((t - .09) / .91), trop = {};
+    const places = vols.map(v => {
+      const e = v.a.s + (s - v.a.s) * g, kx = [tot, g, tard][v.sens + 1], ky = [tard, g, tot][v.sens + 1];
+      const x = d.x + (o.left - d.x) * g + e * (v.ax + (v.bx - v.ax) * kx), y = d.y + (o.top + o.height / 2 - d.y) * g + e * (v.ay + (v.by - v.ay) * ky);
+      trop[v.groupe] = Math.max(trop[v.groupe] || 0, x + v.r.width * e / s - Math.max(bord, v.r.right));
+      return { x, y, e, g };
+    });
+    return places.map((p, i) => ({ ...p, x: p.x - trop[vols[i].groupe] })); // les mots qui voyagent ensemble restent ensemble, et dans la carte
+  });
+  vols.forEach(({ m, r, a, neuf }, i) => {
+    const plein = neuf && +getComputedStyle(m).opacity;
+    m.animate(PAS.map((t, j) => {
+      const { x, y, e, g } = images[j][i], l = a.l / r.width;
+      return { offset: t, transform: `translate(${x - r.left}px, ${y - r.top - r.height / 2}px) scale(${l + (1 - l) * g}, ${e / s})`, ...(neuf && { opacity: plein * Math.min(1, Math.max(0, (t - .36) / .34)) }) };
+    }), { duration: 600, fill: 'backwards' });
+  });
+}
+
+// Une correction qui n'a pas pu s'enregistrer revient avec ce qui était tapé, une fois les mains libres, sauf si la tâche a changé entre-temps.
+const rouvrir = (id, neuf, de) => ui.ouvert || ui.ecrit || ui.recu || enVoix() || E.occupe ? setTimeout(rouvrir, 1000, id, neuf, de) : tache(id)?.text === de && ouvrir(id, neuf);
+function ouvrir(id, reprise) {
+  const t = tache(id), li = liste().vues?.get(id); if (!t || ui.ouvert) return;
+  const a = li && photo(li), motsDe = li && photoMots(li.querySelector('.txt')), moi = ++jeton;
+  ui.ouvert = id; ui.survol = ''; origine = t; texte0 = texte(t); avantJour = null; champ.value = reprise || texte0;
+  if (!reprise && !ui.msg?.action) ui.msg = null;
+  for (const el of [...feuilles.children, recu]) el.style.zIndex = '';
+  calmer(fiche); fiche.className = ''; for (const el of fiche.children) el.style.visibility = '';
+  rendre(); fiche.hidden = false; ajusterChamp(); fiche.focus({ preventScroll: true }); // montrée une fois sa couleur posée
+  if (!a || reduit.matches) { copie.style.visibility = 'hidden'; return; }
+  glisserFond(fondFiche, a.fond, rect(fondFiche)); champ.style.visibility = 'hidden'; glisserMots(copie, motsDe); glisserRond(rondFiche, a.rond, rect(rondFiche));
+  bouge(reglette, { transform: 'translateX(-101%)' }, 520, { delay: 110 });
+  for (const el of [lieu, $('reste'), $('ranger')]) bouge(el, { opacity: 0 }, 320, { delay: 180 });
+  attendre(600).then(() => { if (jeton === moi) { copie.style.visibility = 'hidden'; champ.style.visibility = ''; } });
+}
+// sort : 'finie', 'jetee', 'perdue' (effacée depuis un autre appareil), ou rien : elle va se ranger là où elle est maintenant.
+function fermer(sort) {
+  const id = ui.ouvert, t = tache(id), moi = ++jeton; if (!id) return;
+  const neuf = t && !sort && saisi(), s = +champ.style.getPropertyValue('--s');
+  if (champ.style.visibility !== 'hidden') { copie.style.visibility = ''; ecrireMots(copie, champ.value || ' '); composer(copie, Infinity, s, s, () => copie.clientWidth - 1, 0, true); }
+  const motsDe = photoMots(copie), rondDe = rect(rondFiche), fondDe = rect(fondFiche), c0 = getComputedStyle(fondFiche).backgroundColor, place = [...liste().children].findIndex(x => x.dataset.cle === id);
+  ui.ouvert = null; clearTimeout(minuteurGeant);
+  if (neuf) Tete.enregistrer({ ...t, text: neuf }).then(ok => ok || rouvrir(id, neuf, t.text)); // raté : on rouvre avec la saisie
+  sansTransition(() => rendre('sec'));
+  const l = [...liste().children].filter(x => x.style.visibility !== 'hidden'), li = !sort && chez(id) || null, hote = li?.closest('.feuille, #recu'), C = rect(carte);
+  const fin = () => { if (jeton === moi) { fiche.hidden = true; fiche.className = ''; calmer(fiche); } };
+  if (reduit.matches) fin();
+  else if (sort === 'finie') pupille(fiche, rondFiche).then(fin);
+  else {
+    if (li?.dataset.cle === id && !hote.classList.contains('deplie')) { // elle se referme à sa place, en découvrant ses voisines
+      const b = photo(li), fond = li.querySelector('.fond');
+      for (const el of fiche.children) if (el !== reglette) el.style.visibility = 'hidden';
+      hote.style.zIndex = 8; li.style.zIndex = 3; attendre(600).then(() => { li.style.zIndex = ''; if (jeton === moi) hote.style.zIndex = ''; });
+      glisserFond(fond, fondDe, b.fond); bouge(fond, { backgroundColor: c0 }); glisserMots(li.querySelector('.txt'), motsDe); glisserRond(li.querySelector('.cercle'), rondDe, b.rond);
+      if (hote !== recu) bouge(hote.querySelector('.nom'), { opacity: 0 }, 320, { delay: 160 });
+    } else { // elle change de place ou s'en va : sa couleur se referme là où elle va
+      const vise = li ? rect(li) : { top: l[place] ? rect(l[place]).top : l.length ? rect(l.at(-1)).bottom : C.top, height: 0 };
+      for (const el of fiche.children) if (el !== fondFiche && el !== reglette) bouge(el, {}, 130, { vers: { opacity: 0 }, fill: 'both' });
+      bouge(fondFiche, {}, 600, { vers: { transform: `translateY(${vise.top - C.top}px) scaleY(${vise.height / C.height})`, ...(li && { backgroundColor: getComputedStyle(li).getPropertyValue('--c') }) }, fill: 'both' });
+      if (li) bouge(fondFiche, {}, 170, { vers: { opacity: 0 }, delay: 430, fill: 'both' });
+    }
+    fiche.classList.add('part'); bouge(reglette, {}, 260, { vers: { transform: 'translateX(-101%)' }, fill: 'both' });
+    attendre(600).then(fin);
+  }
+  ((li?.matches('button') ? li : li?.querySelector('button')) || l[Math.min(Math.max(place, 0), l.length - 1)]?.querySelector('button') || action).focus({ preventScroll: true });
+  if (fiche.contains(document.activeElement)) (action.hidden ? rond : action).focus({ preventScroll: true }); // la bande visée n'est plus là
+  const n = tache(id), avant = origine; if (sort || !n || ['text', 'when', 'p', 'due', 'cat'].every(k => n[k] === avant[k])) return;
+  const vers = Tete.horizon(n), bougee = vers !== Tete.horizon(avant);
+  dire(bougee ? `rangé : ${nomDe(vers)}${avant.due && !n.due ? ', sans sa date' : ''}.` : 'c’est noté.', 'annuler', () => { Tete.remettre(avant); dire('annulé.', '', null, 3000); });
+}
+function sortir(sort, faire) {
+  const t = tache(ui.ouvert), neuf = saisi(); if (!t) return;
+  faire(neuf ? { ...t, text: neuf } : t).then(ok => ok || !neuf || rouvrir(t.id, neuf, t.text));
+  fermer(sort);
+}
+finir.onclick = () => sortir('finie', Tete.terminer);
+$('jeter').onclick = () => sortir('jetee', Tete.supprimer);
+$('ranger').onclick = () => fermer();
+fondFiche.onclick = () => { if (champ.style.visibility !== 'hidden') fermer(); }; // pendant l'ouverture le champ n'est pas encore là : un clic sur le texte ne referme pas
+champ.oninput = ajusterChamp; // l'évènement dit qu'on est en train d'écrire : ne plus toucher au texte
+champ.onkeydown = e => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); fermer(); } };
+quotidien.onclick = () => {
+  const t = tache(ui.ouvert); if (!t) return;
+  if (t.when !== 'daily') { avantJour = t; Tete.deplacer(t, 'daily', 2); }
+  else avantJour ? Tete.enregistrer({ ...avantJour, text: t.text }) : Tete.deplacer(t, 'now', 2); // on retrouve l'horizon, la priorité et la date d'avant
+};
+
+/* ---------- la réglette : neuf crans, la carte change de couleur sous le doigt ---------- */
+function montrerGeant(ms) { fiche.classList.add('regle'); clearTimeout(minuteurGeant); if (ms) minuteurGeant = setTimeout(() => fiche.classList.remove('regle'), ms); }
+function viser(e) {
+  const y = e.clientY - rect(reglette).top, z = Math.max(0, Math.min(P.zones.length - 1, Math.floor(y / (bloc() + 3)))), f = (y - z * (bloc() + 3)) / bloc();
+  fiche.classList.remove('jour'); poserReglette(3 * z + Math.max(0, Math.min(2.49, f * 3 - .5)), true);
+}
+function poser(n) {
+  const t = tache(ui.ouvert); if (!t) return;
+  const h = P.zones[Math.floor(n / 3)], haut = n % 3 === 0, jour = t.when === 'daily'; fiche.classList.remove('tire');
+  if (!jour && h === 'now' && !haut && Tete.echue(t)) dire(quand(t) ? 'c’est en retard, ça reste en haut.' : 'c’est pour aujourd’hui, ça reste en haut.', '', null, 4000);
+  else if (jour || n !== cran(t) || haut && P.l[h][0]?.id !== t.id) Tete.deplacer({ ...t, due: t.due ?? (h === 'someday' && origine.when !== 'someday' ? null : origine.due ?? null) }, h, haut ? 'premier' : n % 3 + 1); // revenir sur ses pas rend la date d'origine
+  rendre();
+}
+reglette.onpointerdown = e => { if (!ui.ouvert || e.button) return; e.preventDefault(); reglette.focus({ preventScroll: true }); reglette.setPointerCapture(e.pointerId); montrerGeant(); viser(e); };
+reglette.onpointermove = e => { if (reglette.hasPointerCapture(e.pointerId)) viser(e); };
+reglette.onpointerup = () => { if (!fiche.classList.contains('tire')) return; montrerGeant(620); poser(valeur); };
+reglette.onpointercancel = () => { fiche.classList.remove('tire', 'regle'); rendre(); }; // geste repris par le système : rien ne bouge
+reglette.onkeydown = e => {
+  const d = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1, PageDown: 3, PageUp: -3, Home: -999, End: 999 }[e.key]; if (!d) return;
+  let n = Math.max(0, Math.min(3 * P.zones.length - 1, valeur + d)); const t = tache(ui.ouvert);
+  if (t && t.when !== 'daily' && Tete.echue(t) && (n === 1 || n === 2)) n = d > 0 ? 3 : 0; // une tâche échue ne tient qu'en haut d'aujourd'hui : les flèches sautent les deux crans refusés
+  e.preventDefault(); montrerGeant(1100); poser(n);
+};
+
+/* ---------- clavier et souris ---------- */
+addEventListener('pointerdown', () => document.documentElement.classList.remove('clavier'), true);
+addEventListener('keydown', e => {
+  if (e.key === 'Tab') document.documentElement.classList.add('clavier');
+  if (e.key !== 'Escape') return;
+  if (arme) desarmer(); else if (ui.ouvert) fermer(); else if (enVoix()) Tete.arreter(true); else if (ui.ecrit) quitter(); else if (ui.recu) ranger();
+  else if (ui.deplie || ui.vue !== 'now') { ui.deplie = false; ui.vue = 'now'; rendre(); feuille.now.querySelector('button').focus({ preventScroll: true }); }
+});
+document.body.addEventListener('pointerdown', e => { if (e.target === document.body && ui.ouvert) fermer(); });
+
+/* ---------- les fils : emmêlés dans la tête, démêlés au tri ---------- */
+const ctx = fils.getContext('2d'), N = 27, q = { amp: 0, ordre: 0, cy: .6, large: 30, jeu: 1, max: 99 };
+let energie = 0, temps = 40, tick = 0, boucle = 0, cadence = .016, halo = true, cible = null;
+const teintes = [0, 3.2].map(de => Array.from({ length: N }, (_, i) => entre(AURORE, de + i / (N - 1) * (7 - de)).join(' ')));
+function cibles() { // le ruban occupe la place laissée entre le texte et ce qui est en bas
+  const bas = G.total - (etatNoir === 'titre' ? P.bas : 0), el = { titre: accueil, voix: dictee, ecrit: saisie }[etatNoir];
+  const haut = el ? Math.min(bas - 30, el.offsetTop + el.offsetHeight) : 0, milieu = (haut + bas) / 2;
+  const court = etatNoir === 'titre' && bas - haut < 90; fils.style.visibility = court ? 'hidden' : '';
+  const place = (cy, amp, l, jeu) => {
+    const y = bas < G.total ? milieu : Math.max(cy * G.H, milieu), large = Math.min(l, (bas - haut) * (amp < 20 ? .5 : .35));
+    return { amp, ordre: 0, cy: y / G.H, large, jeu, max: Math.max(4, Math.min(y - haut, bas + 20 - y) - large / 2 - 14) / .9 };
+  };
+  return {
+    titre: ui.vue === 'now' && !ui.ouvert && !court && (deja ? place(.66, G.H * .018, G.H * .2, .5) : place(.675, G.H * .125, 34, .55)), // une fois la tête légère, les fils sont peignés
+    voix: place(.69, G.H * .11, 26, 1), ecrit: place(.7, G.H * .075, 40, .6),
+    trie: { amp: 5, ordre: 1, cy: .5, large: 0, jeu: 1.6, max: 99 }, charge: lent && place(.62, G.H * .06, 30, .7),
+  }[etatNoir];
+}
+function tracer(ms) {
+  boucle = 0; const c = cible; if (!c) return;
+  const dt = Math.min(.05, (ms - tick) / 1000 || .016); tick = ms;
+  cadence += (dt - cadence) * .1; if (cadence > .026) halo = false; // appareil trop lent : les fils se passent de leur halo
+  const r = reduit.matches ? 1 : 1 - Math.exp(-dt * (etatNoir === 'trie' ? 3.2 : 4.5));
+  for (const k in c) q[k] += (c[k] - q[k]) * r;
+  energie *= Math.exp(-dt * 1.9); temps += reduit.matches ? 0 : dt * q.jeu * (1 + energie * 1.4);
+  const d = Math.min(2, devicePixelRatio || 1), W = G.W, Z = G.H, A = Math.min(q.max, q.amp * (1 + energie * .75)), t = temps, o = q.ordre, teinte = teintes[+(etatNoir === 'titre' && deja)];
+  if (fils.width !== Math.round(W * d) || fils.height !== Math.round(Z * d)) { fils.width = Math.round(W * d); fils.height = Math.round(Z * d); }
+  ctx.setTransform(d, 0, 0, d, 0, 0); ctx.clearRect(0, 0, W, Z); ctx.globalCompositeOperation = 'lighter'; ctx.lineJoin = 'round';
+  for (let i = 0; i < N; i++) {
+    const v = i / (N - 1), y0 = (q.cy * Z + (v - .5) * q.large) * (1 - o) + (i + .5) / N * G.total * o;
+    ctx.beginPath();
+    for (let x = -6; x <= W + 6; x += 6) {
+      const k = x / W, env = (.3 + .7 * Math.sin(Math.PI * Math.min(1, Math.max(0, k))) ** 1.2) * (1 - o) + o;
+      ctx.lineTo(x, y0 + A * env * (Math.sin(k * 4.2 + t * .55 + v * 2.5 * (1 - o)) * .56 + Math.sin(k * 9.1 - t * .42 + v * 5.2) * .3 + Math.sin(k * 15.5 + t * .9 - v * 8) * .14));
+    }
+    if (halo) { ctx.strokeStyle = `rgb(${teinte[i]} / .07)`; ctx.lineWidth = 7; ctx.stroke(); }
+    ctx.strokeStyle = `rgb(${teinte[i]} / .85)`; ctx.lineWidth = 1.15; ctx.stroke();
+  }
+  if (!reduit.matches) animerFils();
+}
+function animerFils() { if (!boucle && cible && G.H) boucle = requestAnimationFrame(tracer); } // s'arrête seul quand l'onglet est caché
+
+/* ---------- démarrage ---------- */
+document.addEventListener('visibilitychange', () => rendre('sec'));
+setInterval(() => { if (jourVu !== new Date().toDateString()) rendre(); }, 60000); // page restée ouverte la nuit : les quotidiennes reviennent
+function refaire() {
+  if (!carte.clientHeight) return;
+  mesurer(); for (const el of [...feuilles.children, recu]) el.sig = ''; delete accueil.dataset.cle;
+  pret ? sansTransition(() => rendre('sec')) : rendre();
+  if (ui.ouvert) ajusterChamp(true);
+}
+new ResizeObserver(() => { if (carte.clientWidth !== G.W || carte.clientHeight !== G.H) refaire(); }).observe(carte);
+const voirPolice = () => { police = true; poids.clear(); refaire(); };
+document.fonts.load('500 20px Geist').then(voirPolice, voirPolice);
+setTimeout(() => police || voirPolice(), 1200);
+setTimeout(() => { if (!pret) { lent = true; carte.classList.add('lent'); rendre(); } }, 1400);
+// Une nouvelle version recharge la page : ce qui était en train de s'écrire revient.
+window.claude?.hot?.snapshot?.(() => ({ brouillon: E.brouillon, ecrit: ui.ecrit, vue: ui.vue, fiche: ui.ouvert && saisi() ? [ui.ouvert, saisi()] : null }));
+window.claude?.hot?.ready?.(d => { if (d?.brouillon && !E.brouillon) Tete.brouillon(d.brouillon); if (typeof d?.vue === 'string') ui.vue = d.vue; if (Array.isArray(d?.fiche)) reprise = d.fiche; d?.ecrit !== false && E.brouillon ? ecrire() : rendre(); });
+// Dans l'appli Claude sur ordinateur, la carte peut devenir une application à part, avec sa fenêtre et son icône.
+function icone() { // la carte en petit ; les coins arrondis sont dessinés ici, Claude prend l'image telle quelle
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 256;
+  x.beginPath(); x.roundRect(26, 26, 204, 204, 46); x.clip();
+  [['#000', 26, 204], ['#ff4b2b', 26, 78], ['#ff8a26', 104, 30], ['#ffe9b0', 134, 22], ['#8fd8ff', 156, 20], ['#4340ee', 176, 20]].forEach(([f, y, h]) => { x.fillStyle = f; x.fillRect(0, y, 256, h); });
+  x.fillStyle = '#fff'; x.beginPath(); x.arc(205, 213, 9, 0, 2 * Math.PI); x.fill();
+  return c.toDataURL('image/png');
+}
+Promise.resolve(window.claude?.use?.('desktop')).then(async d => {
+  if (d?.app?.dock) return d.app.dock.setIcon(icone()); // déjà dans sa propre fenêtre
+  if (await d?.install?.state() !== 'available' || ui.msg || ui.recu || ui.ecrit || ui.ouvert || enVoix() || E.occupe) return; // pas le moment : ce sera pour la prochaine ouverture
+  try { if (localStorage.offreAppli) return; localStorage.offreAppli = 1; } catch {} // proposé une seule fois : ensuite c'est « Install as app », dans le menu de l'artifact
+  dire('mindspace peut s’installer comme une appli.', 'installer', () => d.install.request().then(r => r === 'cancelled' || dire(r === 'installed' ? 'installation en cours.' : 'installation impossible ici.', '', null, 5000), console.error), 30000);
+}).catch(console.error);
+rendre();
+})();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(console.error); // s'ouvrir même sans réseau
+</script>
+</body>
+</html>
