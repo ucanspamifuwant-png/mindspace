@@ -52,7 +52,7 @@ svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColo
 .q { opacity: .8; }
 
 /* ---------- la carte ---------- */
-#carte { position: relative; width: 500px; height: 100%; min-height: 460px; max-height: 780px; margin: auto; overflow: hidden; overflow: clip; isolation: isolate; border-radius: 16px; background: #000; color: #fff; box-shadow: var(--ombre); }
+#carte { position: relative; width: 500px; height: 100%; min-height: calc(460px + var(--pli)); max-height: 780px; margin: auto; overflow: hidden; overflow: clip; isolation: isolate; border-radius: 16px; background: #000; color: #fff; box-shadow: var(--ombre); }
 
 /* ---------- trois feuilles empilées, une par horizon ; fermée, une feuille ne montre que son nom ---------- */
 #feuilles { position: absolute; inset: 0; transition: translate .5s var(--doux); pointer-events: none; }
@@ -333,7 +333,7 @@ const jour = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).
 const echue = (t, auj) => !!t.due && t.due <= auj;
 const lendemain = auj => { const d = new Date(auj + 'T12:00'); d.setDate(d.getDate() + 1); return jour(d); };
 // « demain » n'est pas enregistré : c'est la place des tâches datées du lendemain. À minuit leur date devient aujourd'hui : elles montent d'elles-mêmes.
-const horizon = (t, auj) => t.when !== 'daily' && echue(t, auj) ? 'now' : t.when !== 'daily' && t.due === lendemain(auj) ? 'tomorrow' : t.cat ? '#' + t.cat : t.when; // où elle se trouve : un horizon, ou '#' et le nom de sa catégorie
+const horizon = (t, auj) => t.when !== 'daily' && echue(t, auj) ? 'now' : t.when === 'soon' && t.due === lendemain(auj) ? 'tomorrow' : t.cat ? '#' + t.cat : t.when; // où elle se trouve : un horizon, ou '#' et le nom de sa catégorie
 const rang = (t, auj) => echue(t, auj) ? Math.min(t.p, 1) : t.p;
 function visibles(taches, onglet, auj) {
   return taches
@@ -346,7 +346,7 @@ function placer(t, ou, p, taches, auj) {
   const n = { ...t, when, doneOn: t.when === 'daily' && when === 'daily' ? t.doneOn : null };
   cat ? n.cat = cat : delete n.cat;
   // « un jour », « chaque jour » et les catégories n'ont pas de date ; une tâche échue reviendrait aussitôt dans aujourd'hui, une datée de demain resterait dans demain : la déplacer ailleurs efface sa date.
-  if (when === 'daily' || cat || (when === 'someday' && t.when !== 'someday') || (echue(t, auj) && when !== 'now') || t.due === lendemain(auj)) n.due = null;
+  if (when === 'daily' || cat || (when === 'someday' && t.when !== 'someday') || (echue(t, auj) && when !== 'now') || (t.due === lendemain(auj) && (horizon(t, auj) === 'tomorrow' || ou === 'soon'))) n.due = null;
   if (ou === 'tomorrow') n.due = lendemain(auj); // la mettre à demain, c'est la dater de demain
   n.p = p === 'premier' ? Math.min(2, ...visibles(taches, ou, auj).filter(x => x.id !== t.id).map(x => rang(x, auj))) - 1 : p;
   return n;
@@ -1328,12 +1328,12 @@ function viser(e) {
   const y = e.clientY - rect(reglette).top, z = Math.max(0, Math.min(P.zones.length - 1, Math.floor(y / (bloc() + 3)))), f = (y - z * (bloc() + 3)) / bloc();
   fiche.classList.remove('jour'); poserReglette(3 * z + Math.max(0, Math.min(2.49, f * 3 - .5)), true);
 }
-const garde = d => d && d !== Tete.demain() ? d : null; // la date de demain vient de la place « demain » : elle ne suit pas la tâche ailleurs
+const garde = t => Tete.horizon(t) === 'tomorrow' ? null : t.due || null; // la date que donne la place « demain » ne suit pas la tâche ailleurs
 function poser(n) {
   const t = tache(ui.ouvert); if (!t) return;
   const h = P.zones[Math.floor(n / 3)], haut = n % 3 === 0, jour = t.when === 'daily'; fiche.classList.remove('tire');
   if (!jour && h === 'now' && !haut && Tete.echue(t)) dire(quand(t) ? 'c’est en retard, ça reste en haut.' : 'c’est pour aujourd’hui, ça reste en haut.', '', null, 4000);
-  else if (jour || n !== cran(t) || haut && P.l[h][0]?.id !== t.id) Tete.deplacer({ ...t, due: garde(t.due) ?? (h === 'someday' && origine.when !== 'someday' ? null : garde(origine.due)) }, h, haut ? 'premier' : n % 3 + 1); // revenir sur ses pas rend la date d'origine
+  else if (jour || n !== cran(t) || haut && P.l[h][0]?.id !== t.id) Tete.deplacer({ ...t, due: garde(t) ?? (h === 'someday' && origine.when !== 'someday' ? null : garde(origine)) }, h, haut ? 'premier' : n % 3 + 1); // revenir sur ses pas rend la date d'origine
   rendre();
 }
 reglette.onpointerdown = e => { if (!ui.ouvert || e.button) return; e.preventDefault(); reglette.focus({ preventScroll: true }); reglette.setPointerCapture(e.pointerId); montrerGeant(); viser(e); };
