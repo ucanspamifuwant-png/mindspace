@@ -58,7 +58,7 @@ svg { display: block; width: 24px; height: 24px; fill: none; stroke: currentColo
 #feuilles { position: absolute; inset: 0; transition: translate .5s var(--doux); pointer-events: none; }
 #feuilles.baissees { translate: 0 100%; }
 .feuille { --y: 100vh; position: absolute; left: 0; right: 0; top: 0; background: var(--c); color: var(--t, #fff); transform: translateY(var(--y)); transition: transform .62s var(--doux), background-color .4s; pointer-events: auto; }
-.feuille[data-h="now"] { z-index: 1; } .feuille[data-h="soon"] { z-index: 2; } .feuille:is([data-h="someday"], [data-h="cats"]) { z-index: 3; }
+.feuille[data-h="now"] { z-index: 1; } .feuille:is([data-h="tomorrow"], [data-h="soon"]) { z-index: 2; } .feuille:is([data-h="someday"], [data-h="cats"]) { z-index: 3; }
 .feuille.rien, .rien .bandes { pointer-events: none; }
 .rien :is(.nom, .bande) { pointer-events: auto; }
 .nom { position: absolute; inset: 0 0 auto; height: var(--pli); z-index: 2; }
@@ -240,6 +240,7 @@ button:active > .cercle, #rond:active { transform: scale(.94); }
 
   <div id="feuilles" inert>
     <section class="feuille" data-h="now" style="--y: 0px"><h2 class="nom"><button><span>aujourd’hui</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
+    <section class="feuille" data-h="tomorrow"><h2 class="nom"><button><span>demain</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
     <section class="feuille" data-h="soon"><h2 class="nom"><button><span>bientôt</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
     <section class="feuille" data-h="someday"><h2 class="nom"><button><span>un jour</span></button></h2><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
     <section class="feuille" data-h="cats" aria-label="Tes catégories"><div class="nom"></div><div class="restes" aria-hidden="true"></div><ol class="bandes"></ol></section>
@@ -330,7 +331,9 @@ const nommer = (s, cats) => { const c = nomCat(s); return c && (cats.find(x => c
 const lesCats = taches => [...new Set(taches.map(t => t.cat).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'fr'));
 const jour = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const echue = (t, auj) => !!t.due && t.due <= auj;
-const horizon = (t, auj) => t.when !== 'daily' && echue(t, auj) ? 'now' : t.cat ? '#' + t.cat : t.when; // où elle se trouve : un horizon, ou '#' et le nom de sa catégorie
+const lendemain = auj => { const d = new Date(auj + 'T12:00'); d.setDate(d.getDate() + 1); return jour(d); };
+// « demain » n'est pas enregistré : c'est la place des tâches datées du lendemain. À minuit leur date devient aujourd'hui : elles montent d'elles-mêmes.
+const horizon = (t, auj) => t.when !== 'daily' && echue(t, auj) ? 'now' : t.when !== 'daily' && t.due === lendemain(auj) ? 'tomorrow' : t.cat ? '#' + t.cat : t.when; // où elle se trouve : un horizon, ou '#' et le nom de sa catégorie
 const rang = (t, auj) => echue(t, auj) ? Math.min(t.p, 1) : t.p;
 function visibles(taches, onglet, auj) {
   return taches
@@ -339,11 +342,12 @@ function visibles(taches, onglet, auj) {
 }
 // ou : un horizon, ou '#' et le nom d'une catégorie. p : 1, 2, 3, ou 'premier' pour passer devant toutes les autres au même endroit.
 function placer(t, ou, p, taches, auj) {
-  const cat = ou[0] === '#' ? ou.slice(1) : '', when = cat ? 'someday' : ou;
+  const cat = ou[0] === '#' ? ou.slice(1) : '', when = cat ? 'someday' : ou === 'tomorrow' ? 'soon' : ou;
   const n = { ...t, when, doneOn: t.when === 'daily' && when === 'daily' ? t.doneOn : null };
   cat ? n.cat = cat : delete n.cat;
-  // « un jour », « chaque jour » et les catégories n'ont pas de date ; et une tâche échue reviendrait aussitôt dans aujourd'hui : la déplacer ailleurs efface sa date.
-  if (when === 'daily' || cat || (when === 'someday' && t.when !== 'someday') || (echue(t, auj) && when !== 'now')) n.due = null;
+  // « un jour », « chaque jour » et les catégories n'ont pas de date ; une tâche échue reviendrait aussitôt dans aujourd'hui, une datée de demain resterait dans demain : la déplacer ailleurs efface sa date.
+  if (when === 'daily' || cat || (when === 'someday' && t.when !== 'someday') || (echue(t, auj) && when !== 'now') || t.due === lendemain(auj)) n.due = null;
+  if (ou === 'tomorrow') n.due = lendemain(auj); // la mettre à demain, c'est la dater de demain
   n.p = p === 'premier' ? Math.min(2, ...visibles(taches, ou, auj).filter(x => x.id !== t.id).map(x => rang(x, auj))) - 1 : p;
   return n;
 }
@@ -592,6 +596,7 @@ Réponds uniquement avec un tableau JSON d'objets {"text","when","p","due","cat"
     horizon: t => horizon(t, jour()), echue: t => echue(t, jour()), rang: t => rang(t, jour()),
     nuancer: (l, base) => nuancer(l, jour(), base),
     cats: () => lesCats(etat.taches),
+    demain: () => lendemain(jour()),
     nommer: s => nommer(s, lesCats(etat.taches)),
     libelleDate: due => libelleDate(due, jour()),
     enregistrer, remettre, retirer, terminer, supprimer, deplacer, ajouter, parler, arreter,
@@ -605,9 +610,9 @@ Réponds uniquement avec un tableau JSON d'objets {"text","when","p","due","cat"
 const $ = id => document.getElementById(id);
 const [carte, noir, fils, accueil, titre, sous, dictee, saisie, feuilles, recu, pied, ligne, souffle, mots, action, rond, fiche, champ, copie, reglette, lieu, geant, petit, avis, quotidien, finir] =
   ['carte', 'noir', 'fils', 'accueil', 'titre', 'sous', 'dictee', 'saisie', 'feuilles', 'recu', 'pied', 'ligne', 'souffle', 'mots', 'action', 'rond', 'fiche', 'champ', 'copie', 'reglette', 'lieu', 'geant', 'petit', 'avis', 'quotidien', 'finir'].map($);
-const E = Tete.etat, H = ['now', 'soon', 'someday'];
-const NOMS = { now: 'aujourd’hui', soon: 'bientôt', someday: 'un jour', daily: 'chaque jour' };
-const NUANCES = [['d’abord', '', 'si possible'], ['sans faute', '', 'sans hâte'], ['vraiment', '', 'peut-être'], ['d’abord', '', 'à l’occasion']]; // la dernière ligne vaut pour toutes les catégories
+const E = Tete.etat, H = ['now', 'tomorrow', 'soon', 'someday'];
+const NOMS = { now: 'aujourd’hui', tomorrow: 'demain', soon: 'bientôt', someday: 'un jour', daily: 'chaque jour' };
+const NUANCES = [['d’abord', '', 'si possible'], ['tôt', '', 'si possible'], ['sans faute', '', 'sans hâte'], ['vraiment', '', 'peut-être'], ['d’abord', '', 'à l’occasion']]; // la dernière ligne vaut pour toutes les catégories
 const nomDe = h => NOMS[h] || h.slice(1); // une catégorie : '#' puis son nom
 const NOMBRES = 'zéro une deux trois quatre cinq six sept huit neuf dix onze douze treize quatorze quinze seize'.split(' ');
 const compter = (n, nom) => `${NOMBRES[n] || n} ${nom}${n > 1 ? 's' : ''}`;
@@ -617,16 +622,16 @@ const span = (c, t = '') => { const e = document.createElement('span'); e.classN
 const rect = el => el.getBoundingClientRect();
 
 /* ---------- le ciel : trois crans par horizon, et la couleur vers laquelle le dernier dérive ---------- */
-const CIEL = [['#ff4b2b', '#ff8a26', '#ffbe32', '#ffd970'], ['#8fd8ff', '#5fbcff', '#3d9aff', '#2f7dff'], ['#4340ee', '#372bcb', '#2c1fa0', '#231777']];
+const CIEL = [['#ff4b2b', '#ff8a26', '#ffbe32', '#ffd970'], ['#ffb3c6', '#ff99b3', '#ff7fa0', '#f2668e'], ['#8fd8ff', '#5fbcff', '#3d9aff', '#2f7dff'], ['#4340ee', '#372bcb', '#2c1fa0', '#231777']];
 const AURORE = ['#ff4b2b', '#ff8a26', '#ffbe32', '#ffe9b0', '#8fd8ff', '#4aa6ff', '#5b6bff', '#8a5cff']; // le même ciel, lisible sur le noir
 const CREME = ['#ffebbd', '#fff3d8'];
 const rvb = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
 const entre = (gamme, v) => { const i = Math.min(gamme.length - 2, Math.floor(v)), [a, b] = [gamme[i], gamme[i + 1]].map(rvb); return a.map((x, j) => Math.round(x + (b[j] - x) * (v - i))); };
-// Les catégories prennent leurs couleurs hors du ciel : menthe, rose, lilas, citron vert.
-const TONS = [['#93f0c4', '#68e0a6', '#44cf8d', '#2fbd7b'], ['#ffb0d9', '#ff8dc6', '#ff6db3', '#f455a2'], ['#d8c0ff', '#c5a3ff', '#b188ff', '#9f70f6'], ['#e0f77a', '#cdec58', '#b9df3a', '#a6cf26']];
+// Les catégories prennent leurs couleurs hors du ciel : menthe, fuchsia, lilas, citron vert (le rose est à demain).
+const TONS = [['#93f0c4', '#68e0a6', '#44cf8d', '#2fbd7b'], ['#f3a6ff', '#e985fb', '#dc66f2', '#cc4ce6'], ['#d8c0ff', '#c5a3ff', '#b188ff', '#9f70f6'], ['#e0f77a', '#cdec58', '#b9df3a', '#a6cf26']];
 let GAMMES = CIEL; // le ciel, puis la gamme de chaque catégorie : plan() la tient à jour
 const couleur = v => { const z = Math.min(GAMMES.length - 1, Math.floor(v / 3)); return `rgb(${entre(GAMMES[z], v - 3 * z).join(' ')})`; };
-const encre = v => v >= 6 && v < 9 ? '#fff' : '#000';
+const encre = v => Math.floor(v / 3) === H.indexOf('someday') ? '#fff' : '#000'; // la nuit s'écrit en blanc
 document.documentElement.style.setProperty('--roue', `conic-gradient(from -60deg, ${[...AURORE, AURORE[0]].join(', ')})`);
 
 /* ---------- état de l'écran ---------- */
@@ -635,7 +640,7 @@ const ui = { vue: 'now', cat: '', deplie: false, ecrit: false, ouvert: null, rec
 const tache = id => E.taches.find(t => t.id === id);
 const minuscule = s => /^\p{Lu}\p{Lu}/u.test(s) ? s : s.charAt(0).toLowerCase() + s.slice(1);
 const texte = t => minuscule(t.text).replace(/'/g, '’');
-const quand = t => { const l = t.due ? Tete.libelleDate(t.due) : ''; return l.startsWith('pour') ? '' : l; }; // « pour aujourd'hui » va de soi dans aujourd'hui
+const quand = t => { const l = t.due && Tete.horizon(t) !== 'tomorrow' ? Tete.libelleDate(t.due) : ''; return l.startsWith('pour') ? '' : l; }; // « pour aujourd'hui » va de soi dans aujourd'hui, « demain » dans demain
 const cran = t => 3 * P.zones.indexOf(Tete.horizon(t)) + Math.min(2, Math.max(0, Tete.rang(t) - 1));
 
 const G = {}; // les mesures de la carte
@@ -700,7 +705,7 @@ function plan() {
       onglets: h === 'cats' && lc.map(z => ({ v: z, n: l[z].length, c: couleur(u.get(l[z][0].id)), choisi: z === ui.vue })) };
   });
   const vide = !l.now.length; // plus rien pour aujourd'hui : on voit le noir, au-dessus de ce qui reste en bas
-  return { f, l, u, vide, zones, bas: Math.max(0, la.length - 1) * G.pli + f[0].items.reduce((a, x) => a + x.h, 0), recu: ['now', 'daily', 'soon', 'someday', ...zc].flatMap(h => l[h]).filter(t => ui.recu?.ids.has(t.id)) };
+  return { f, l, u, vide, zones, bas: Math.max(0, la.length - 1) * G.pli + f[0].items.reduce((a, x) => a + x.h, 0), recu: ['now', 'daily', 'tomorrow', 'soon', 'someday', ...zc].flatMap(h => l[h]).filter(t => ui.recu?.ids.has(t.id)) };
 }
 
 /* ---------- composer un texte ---------- */
@@ -940,7 +945,7 @@ function poserFeuille(f, mode) {
   el.style.setProperty('--c', f.c); el.style.setProperty('--t', f.t);
   if (f.onglets) onglets(el.querySelector('.nom'), f.onglets);
   else { nom.setAttribute('aria-expanded', f.ouverte); nom.setAttribute('aria-disabled', f.ouverte); }
-  if (!f.onglets) nom.dataset.dit = f.ouverte ? '' : f.h === 'now' ? 'retour à maintenant.' : f.h === 'soon' ? `${compter(f.n, 'chose')} à venir.` : `${compter(f.n, 'envie')} au chaud.`;
+  if (!f.onglets) nom.dataset.dit = f.ouverte ? '' : f.h === 'now' ? 'retour à maintenant.' : f.h === 'tomorrow' ? `${compter(f.n, 'chose')} pour demain.` : f.h === 'soon' ? `${compter(f.n, 'chose')} à venir.` : `${compter(f.n, 'envie')} au chaud.`;
   const habiller = () => { if (!f.deplie) el.scrollTop = 0; el.className = ['feuille', f.ouverte && 'ouverte', f.deplie && 'deplie', !f.n && 'rien'].filter(Boolean).join(' '); el.style.height = f.haut + 'px'; };
   const sig = JSON.stringify([f.items, f.haut, f.deplie]);
   if (sig === el.sig) return habiller();
@@ -964,7 +969,7 @@ function motsAccueil() {
   if (!E.taches.length && deja) return [['mindspace'], 'plus rien à faire, nulle part.'];
   if (!E.taches.length) return [['vide', 'ta tête'], E.voix === 'absente' ? 'écris tout ce que tu as à faire, ou dicte avec le micro de ton clavier.' : 'dis tout ce que tu as à faire, en vrac, comme ça vient.', E.sauvegarde ? 'je trie. chaque chose prend sa couleur.' : 'attention : ici, rien n’est gardé quand tu fermes.'];
   if (P.l.daily.length) return [['presque'], 'il ne reste que le quotidien.'];
-  const demain = P.l.soon.find(t => quand(t) === 'demain');
+  const demain = P.l.tomorrow[0];
   return [['mindspace'], 'plus rien pour aujourd’hui.', demain && `demain : ${texte(demain)}.`];
 }
 function dessinerNoir() {
@@ -1167,13 +1172,13 @@ let valeur = 0, origine = null, texte0 = '', avantJour = null, minuteurGeant, je
 const bloc = () => (G.H - 3 * (P.zones.length - 1)) / P.zones.length;
 const hauteurDe = v => { const z = Math.min(P.zones.length - 1, Math.floor(v / 3)); return Math.max(22, Math.min(G.H - 22, z * (bloc() + 3) + bloc() * Math.min(1, (v - 3 * z + .5) / 3))); };
 function poserReglette(v, tire) {
-  const z = Math.min(P.zones.length - 1, Math.floor(v / 3)), n = Math.min(2, tire ? Math.round(v - 3 * z) : Math.floor(v - 3 * z)), a = nomDe(P.zones[z]), b = NUANCES[Math.min(3, z)][n];
+  const z = Math.min(P.zones.length - 1, Math.floor(v / 3)), n = Math.min(2, tire ? Math.round(v - 3 * z) : Math.floor(v - 3 * z)), a = nomDe(P.zones[z]), b = NUANCES[Math.min(H.length, z)][n];
   valeur = 3 * z + n; fiche.classList.toggle('tire', !!tire);
   fiche.style.setProperty('--c', couleur(v)); fiche.style.setProperty('--t', encre(v)); fiche.style.setProperty('--k', hauteurDe(v) + 'px');
   geant.children[0].textContent = a; geant.children[1].textContent = b; lieu.children[0].textContent = b ? `${a}, ` : a; lieu.children[1].textContent = b;
   reglette.setAttribute('aria-valuenow', valeur + 1); reglette.setAttribute('aria-valuetext', b ? `${a}, ${b}` : a);
   geant.style.removeProperty('--s'); // un long nom de catégorie rapetisse pour que chaque mot tienne sur sa ligne
-  if (z > 2) { const s = parseFloat(getComputedStyle(geant).getPropertyValue('--s')), mot = Math.max(...a.split(' ').map(peser)), place = G.W - G.rail - 2 * G.m; if (mot * s > place) geant.style.setProperty('--s', Math.floor(place / mot)); }
+  if (z >= H.length) { const s = parseFloat(getComputedStyle(geant).getPropertyValue('--s')), mot = Math.max(...a.split(' ').map(peser)), place = G.W - G.rail - 2 * G.m; if (mot * s > place) geant.style.setProperty('--s', Math.floor(place / mot)); }
 }
 function railler() { // un bloc par horizon, puis un par catégorie
   // shortcut: un bloc par catégorie ; au-delà d'une dizaine ils deviennent minces, les regrouper si ça arrive
@@ -1285,7 +1290,7 @@ function fermer(sort) {
   if (fiche.contains(document.activeElement)) (action.hidden ? rond : action).focus({ preventScroll: true }); // la bande visée n'est plus là
   const n = tache(id), avant = origine; if (sort || !n || ['text', 'when', 'p', 'due', 'cat'].every(k => n[k] === avant[k])) return;
   const vers = Tete.horizon(n), bougee = vers !== Tete.horizon(avant);
-  dire(bougee ? `rangé : ${nomDe(vers)}${avant.due && !n.due ? ', sans sa date' : ''}.` : 'c’est noté.', 'annuler', () => { Tete.remettre(avant); dire('annulé.', '', null, 3000); });
+  dire(bougee ? `rangé : ${nomDe(vers)}${avant.due && !n.due && Tete.horizon(avant) !== 'tomorrow' ? ', sans sa date' : ''}.` : 'c’est noté.', 'annuler', () => { Tete.remettre(avant); dire('annulé.', '', null, 3000); });
 }
 function sortir(sort, faire) {
   const t = tache(ui.ouvert), neuf = saisi(); if (!t) return;
@@ -1323,11 +1328,12 @@ function viser(e) {
   const y = e.clientY - rect(reglette).top, z = Math.max(0, Math.min(P.zones.length - 1, Math.floor(y / (bloc() + 3)))), f = (y - z * (bloc() + 3)) / bloc();
   fiche.classList.remove('jour'); poserReglette(3 * z + Math.max(0, Math.min(2.49, f * 3 - .5)), true);
 }
+const garde = d => d && d !== Tete.demain() ? d : null; // la date de demain vient de la place « demain » : elle ne suit pas la tâche ailleurs
 function poser(n) {
   const t = tache(ui.ouvert); if (!t) return;
   const h = P.zones[Math.floor(n / 3)], haut = n % 3 === 0, jour = t.when === 'daily'; fiche.classList.remove('tire');
   if (!jour && h === 'now' && !haut && Tete.echue(t)) dire(quand(t) ? 'c’est en retard, ça reste en haut.' : 'c’est pour aujourd’hui, ça reste en haut.', '', null, 4000);
-  else if (jour || n !== cran(t) || haut && P.l[h][0]?.id !== t.id) Tete.deplacer({ ...t, due: t.due ?? (h === 'someday' && origine.when !== 'someday' ? null : origine.due ?? null) }, h, haut ? 'premier' : n % 3 + 1); // revenir sur ses pas rend la date d'origine
+  else if (jour || n !== cran(t) || haut && P.l[h][0]?.id !== t.id) Tete.deplacer({ ...t, due: garde(t.due) ?? (h === 'someday' && origine.when !== 'someday' ? null : garde(origine.due)) }, h, haut ? 'premier' : n % 3 + 1); // revenir sur ses pas rend la date d'origine
   rendre();
 }
 reglette.onpointerdown = e => { if (!ui.ouvert || e.button) return; e.preventDefault(); reglette.focus({ preventScroll: true }); reglette.setPointerCapture(e.pointerId); montrerGeant(); viser(e); };
